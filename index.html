@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet" />
-  <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=INhsF84n7lhKztm79f5HqN9RQ2VEphMwy0UL0C7wfGM_mYyqNfpdR9V_BMlBLKpJ4uong78L7LC_yODOvXbpep3eTX3LYzscmA71DHLBxaEcfonMRjJKsJnR8t7RGoW7CrDB6NGwrfzGMK99qCR5uMHxczkijDJkKCHn_menggIEmwqpZWDMY7RUOypb9vkWV4No9j5T5WgsTQHfmuEn1fdjMzUf5y4YHT3jSYxgTpLtoMHRXIwQe-ZCG366rpVDL6A9ngOnlKucTTwa-4q5cusFjknBARr8cnF22bFr8M8IEtzJY0cPf7xHNopY7MP0" charset="UTF-8"></script><style>
+  <style>
     /* ==========================================================================
        1. ПЕРЕМЕННЫЕ И ПАЛИТРА ТАКТИЧЕСКОГО АУСПЕКСА (CRT)
        ========================================================================== */
@@ -1312,7 +1312,7 @@
       <div class="hud-center-cluster">
         <button class="hud-directive" id="hudDirectiveBtn" title="Открыть таблицу глобальных ивентов D10">
           <span class="dir-tag" id="hudTourBadge">ТУР 01</span>
-          <span class="dir-text" id="hudEventTitle">ИВЕНТ: ОСАДНОЕ ПОЛОЖЕНИЕ</span>
+          <span class="dir-text" id="hudEventTitle">ИВЕНТ: ОЖИДАНИЕ БРОСКА D10</span>
         </button>
         <div class="stage-tracker" id="tourStageTracker" role="group" aria-label="Стадии текущего тура"></div>
       </div>
@@ -1484,7 +1484,7 @@
   </div>
 
   <!-- =========================================================================
-       МОДАЛЬНОЕ ОКНО: ПАНЕЛЬ АДМИНИСТРАТОРА (PIN + ЗАЯВКИ + УПРАВЛЕНИЕ ТУРОМ)
+       МОДАЛЬНОЕ ОКНО: ПАНЕЛЬ АДМИНИСТРАТОРА (PIN + РЕДАКТОР + РОЛИ + ЗАЯВКИ)
        ========================================================================= -->
   <div class="modal-backdrop" id="modalAdmin">
     <div class="modal-box" style="max-width:640px;">
@@ -1505,6 +1505,7 @@
 
         <!-- Рабочая панель админа -->
         <div id="adminWorkView" style="display:none; flex-direction:column; gap:12px;">
+          <!-- Блок 1: Управление туром и ивентом -->
           <div class="rule-card" style="border-color:rgba(251,191,36,0.5);">
             <div class="rule-card-title" style="color:#fde68a;">1. УПРАВЛЕНИЕ ТУРОМ И ИВЕНТОМ</div>
             <div class="info-grid" style="margin-top:6px;">
@@ -1539,7 +1540,7 @@
             </div>
           </div>
 
-          <!-- Блок 3: Назначение ролей (Рейдеры, Защитники, Чемпионы, Скауты) и столов -->
+          <!-- Блок 3: Назначение ролей (Рейдеры, Защитники, Чемпионы, Скауты) и парингов -->
           <div class="rule-card" style="border-color:rgba(251,191,36,0.5);">
             <div class="rule-card-title" style="color:#fde68a;">3. НАЗНАЧЕНИЕ РОЛЕЙ И ПАРИНГОВ ТУРА</div>
             <div style="font-size:10.5px; color:var(--text-muted); margin:4px 0 8px;">
@@ -1657,6 +1658,7 @@
             </div>
           </div>
 
+          <!-- Блок 4: Очередь заявок игроков -->
           <div>
             <div class="rule-card-title" style="margin-bottom:6px;">4. ОЧЕРЕДЬ ЗАЯВОК ИГРОКОВ (<span id="adminQueueCount">0</span>)</div>
             <div id="adminQueueList" style="display:flex; flex-direction:column; gap:8px;"></div>
@@ -1810,90 +1812,113 @@
       "}",
       "",
       "function doPost(e) {",
-      "  const ss = SpreadsheetApp.getActiveSpreadsheet();",
-      "  const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');",
-      "  const action = body.action;",
+      "  try {",
+      "    const ss = SpreadsheetApp.getActiveSpreadsheet();",
+      "    const raw = (e && e.postData && e.postData.contents) || '{}';",
+      "    const body = JSON.parse(raw);",
+      "    const action = body.action;",
       "",
-      "  if (action === 'submitMatch') {",
-      "    const sh = getOrCreateSubmissions_(ss);",
-      "    const id = 'SUB-' + Date.now();",
-      "    sh.appendRow([id, new Date().toISOString(), body.tableId, body.sectorId, body.sideA, body.sideB, body.scoreA, body.scoreB, body.author || '', body.comment || '', 'Ожидает']);",
-      "    notifyTelegram_('Новая заявка на счёт: ' + body.sideA + ' ' + body.scoreA + ':' + body.scoreB + ' ' + body.sideB);",
-      "    return jsonOut({ ok: true, id: id });",
-      "  }",
-      "",
-      "  if ((body.pin || '') !== ADMIN_PIN) return jsonOut({ ok: false, error: 'Неверный PIN организатора' });",
-      "",
-      "  if (action === 'checkPin') return jsonOut({ ok: true, submissions: readSubmissions_(ss) });",
-      "",
-      "  if (action === 'updateSector') {",
-      "    const ok = updateSectorInSheet_(ss, body.sectorId, body.owner, body.status, body.name, body.type);",
-      "    return ok ? jsonOut({ ok: true }) : jsonOut({ ok: false, error: 'Сектор не найден' });",
-      "  }",
-      "",
-      "  if (action === 'saveMapCoords') {",
-      "    PropertiesService.getDocumentProperties().setProperty('MAP_COORDS', JSON.stringify(body.coords || {}));",
-      "    return jsonOut({ ok: true });",
-      "  }",
-      "",
-      "  if (action === 'saveRoles') {",
-      "    saveAllianceRoles_(ss, body.alliance, body.players || [], Number(body.tour) || 1);",
-      "    return jsonOut({ ok: true });",
-      "  }",
-      "",
-      "  if (action === 'assignMatch') {",
-      "    const resMatch = assignMatchInSheet_(ss, body.match || {});",
-      "    return resMatch.ok ? jsonOut({ ok: true, id: resMatch.id }) : jsonOut({ ok: false, error: resMatch.error || 'Нет свободной строки на листе Матчи тура' });",
-      "  }",
-      "",
-      "  if (action === 'clearMatch') {",
-      "    const ok = clearMatchInSheet_(ss, body.tableId);",
-      "    return ok ? jsonOut({ ok: true }) : jsonOut({ ok: false, error: 'Матч не найден' });",
-      "  }",
-      "",
-      "  if (action === 'updateMatchScore') {",
-      "    const written = writeMatchScore_(ss, body.tableId, Number(body.scoreA), Number(body.scoreB));",
-      "    if (body.sectorId && body.newOwner) updateSectorInSheet_(ss, body.sectorId, body.newOwner, null);",
-      "    return written ? jsonOut({ ok: true }) : jsonOut({ ok: false, error: 'Стол не найден на листе Матчи тура' });",
-      "  }",
-      "",
-      "  if (action === 'updateTourEvent') {",
-      "    const dash = ss.getSheetByName('Дашборд');",
-      "    if (dash && body.tour) {",
-      "      const c2 = dash.getRange('C2');",
-      "      if (!c2.getFormula()) c2.setValue(Number(body.tour));",
+      "    if (action === 'submitMatch') {",
+      "      const sh = getOrCreateSubmissions_(ss);",
+      "      const id = 'SUB-' + Date.now();",
+      "      sh.appendRow([id, new Date().toISOString(), body.tableId, body.sectorId, body.sideA, body.sideB, body.scoreA, body.scoreB, body.author || '', body.comment || '', 'Ожидает']);",
+      "      notifyTelegram_('Новая заявка на счёт: ' + body.sideA + ' ' + body.scoreA + ':' + body.scoreB + ' ' + body.sideB);",
+      "      return jsonOut({ ok: true, id: id });",
       "    }",
-      "    if (body.eventName) {",
-      "      setActiveEvent_(ss, body.eventName);",
+      "",
+      "    if ((body.pin || '') !== ADMIN_PIN) return jsonOut({ ok: false, error: 'Неверный PIN организатора' });",
+      "",
+      "    if (action === 'checkPin') return jsonOut({ ok: true, submissions: readSubmissions_(ss) });",
+      "",
+      "    if (action === 'updateSector') {",
+      "      const ok = updateSectorInSheet_(ss, body.sectorId, body.owner, body.status, body.name, body.type);",
+      "      return ok ? jsonOut({ ok: true }) : jsonOut({ ok: false, error: 'Сектор не найден' });",
       "    }",
-      "    if (body.tourStage) PropertiesService.getDocumentProperties().setProperty('TOUR_STAGE', String(body.tourStage));",
-      "    return jsonOut({ ok: true });",
-      "  }",
       "",
-      "  if (action === 'updateTourStage') {",
-      "    if (body.tourStage) PropertiesService.getDocumentProperties().setProperty('TOUR_STAGE', String(body.tourStage));",
-      "    return jsonOut({ ok: true });",
-      "  }",
+      "    if (action === 'saveMapCoords') {",
+      "      const coordsObj = body.coords || {};",
+      "      PropertiesService.getDocumentProperties().setProperty('MAP_COORDS', JSON.stringify(coordsObj));",
+      "      saveCoordsToMapSheet_(ss, coordsObj);",
+      "      return jsonOut({ ok: true });",
+      "    }",
       "",
-      "  if (action === 'approveSubmission' || action === 'rejectSubmission') {",
-      "    const sh = getOrCreateSubmissions_(ss);",
-      "    const rows = sh.getDataRange().getValues();",
-      "    for (let i = 1; i < rows.length; i++) {",
-      "      if (String(rows[i][0]) === String(body.subId)) {",
-      "        if (action === 'approveSubmission') {",
-      "          writeMatchScore_(ss, rows[i][2], Number(rows[i][6]), Number(rows[i][7]));",
-      "          if (body.newOwner && rows[i][3]) updateSectorInSheet_(ss, rows[i][3], body.newOwner, null);",
-      "          sh.getRange(i + 1, 11).setValue('Принято');",
-      "        } else {",
-      "          sh.getRange(i + 1, 11).setValue('Отклонено');",
-      "        }",
-      "        return jsonOut({ ok: true });",
+      "    if (action === 'saveRoles') {",
+      "      saveAllianceRoles_(ss, body.alliance, body.players || [], Number(body.tour) || 1);",
+      "      return jsonOut({ ok: true });",
+      "    }",
+      "",
+      "    if (action === 'assignMatch') {",
+      "      const resMatch = assignMatchInSheet_(ss, body.match || {});",
+      "      return resMatch.ok ? jsonOut({ ok: true, id: resMatch.id }) : jsonOut({ ok: false, error: resMatch.error || 'Нет свободной строки на листе Матчи тура' });",
+      "    }",
+      "",
+      "    if (action === 'clearMatch') {",
+      "      const ok = clearMatchInSheet_(ss, body.tableId);",
+      "      return ok ? jsonOut({ ok: true }) : jsonOut({ ok: false, error: 'Матч не найден' });",
+      "    }",
+      "",
+      "    if (action === 'updateMatchScore') {",
+      "      const written = writeMatchScore_(ss, body.tableId, Number(body.scoreA), Number(body.scoreB));",
+      "      if (body.sectorId && body.newOwner) updateSectorInSheet_(ss, body.sectorId, body.newOwner, null);",
+      "      return written ? jsonOut({ ok: true }) : jsonOut({ ok: false, error: 'Стол не найден на листе Матчи тура' });",
+      "    }",
+      "",
+      "    if (action === 'updateTourEvent') {",
+      "      const dash = ss.getSheetByName('Дашборд');",
+      "      if (dash && body.tour) {",
+      "        const c2 = dash.getRange('C2');",
+      "        if (!c2.getFormula()) c2.setValue(Number(body.tour));",
       "      }",
+      "      if (body.eventName) {",
+      "        setActiveEvent_(ss, body.eventName);",
+      "      }",
+      "      if (body.tourStage) PropertiesService.getDocumentProperties().setProperty('TOUR_STAGE', String(body.tourStage));",
+      "      return jsonOut({ ok: true });",
       "    }",
-      "    return jsonOut({ ok: false, error: 'Заявка не найдена' });",
-      "  }",
       "",
-      "  return jsonOut({ ok: false, error: 'Неизвестное действие' });",
+      "    if (action === 'updateTourStage') {",
+      "      if (body.tourStage) PropertiesService.getDocumentProperties().setProperty('TOUR_STAGE', String(body.tourStage));",
+      "      return jsonOut({ ok: true });",
+      "    }",
+      "",
+      "    if (action === 'approveSubmission' || action === 'rejectSubmission') {",
+      "      const sh = getOrCreateSubmissions_(ss);",
+      "      const rows = sh.getDataRange().getValues();",
+      "      for (let i = 1; i < rows.length; i++) {",
+      "        if (String(rows[i][0]) === String(body.subId)) {",
+      "          if (action === 'approveSubmission') {",
+      "            writeMatchScore_(ss, rows[i][2], Number(rows[i][6]), Number(rows[i][7]));",
+      "            if (body.newOwner && rows[i][3]) updateSectorInSheet_(ss, rows[i][3], body.newOwner, null);",
+      "            sh.getRange(i + 1, 11).setValue('Принято');",
+      "          } else {",
+      "            sh.getRange(i + 1, 11).setValue('Отклонено');",
+      "          }",
+      "          return jsonOut({ ok: true });",
+      "        }",
+      "      }",
+      "      return jsonOut({ ok: false, error: 'Заявка не найдена' });",
+      "    }",
+      "",
+      "    return jsonOut({ ok: false, error: 'Неизвестное действие' });",
+      "  } catch (err) {",
+      "    return jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });",
+      "  }",
+      "}",
+      "",
+      "function saveCoordsToMapSheet_(ss, coords) {",
+      "  const sh = ss.getSheetByName('Карта');",
+      "  if (!sh || !coords) return;",
+      "  const rows = sh.getDataRange().getValues();",
+      "  for (let i = 0; i < rows.length; i++) {",
+      "    const id = String(rows[i][0] || '').trim();",
+      "    if (id === 'ID') {",
+      "      if (!rows[i][11]) sh.getRange(i + 1, 12).setValue('Coord X');",
+      "      if (!rows[i][12]) sh.getRange(i + 1, 13).setValue('Coord Y');",
+      "    } else if (id && coords[id] && typeof coords[id].x === 'number') {",
+      "      sh.getRange(i + 1, 12).setValue(Math.round(coords[id].x));",
+      "      sh.getRange(i + 1, 13).setValue(Math.round(coords[id].y));",
+      "    }",
+      "  }",
       "}",
       "",
       "function updateSectorInSheet_(ss, sectorId, owner, status, name, type) {",
@@ -2198,7 +2223,7 @@
     ];
 
     /* ==========================================================================
-       3. ДЕМО-ДАННЫЕ ТУРА 1 (ПОЛНОСТЬЮ СОГЛАСОВАННЫЕ С ТАБЛИЦЕЙ)
+       3. СТАРТОВЫЕ ДАННЫЕ КАМПАНИИ (ЧИСТЫЙ ТУР 1, ТОЛЬКО ШТАБЫ)
        ========================================================================== */
     function buildDemoData() {
       const events = [
@@ -2526,7 +2551,6 @@
       }
       const sy = py - MAP_CY - 28;
       const sx = px - MAP_CX;
-      // Решаем sy = (dy * COS_TILT * F) / (F - dy * SIN_TILT) относительно dy
       const denom = PERSP_FOCAL * COS_TILT + sy * SIN_TILT;
       const dy = (sy * PERSP_FOCAL) / (Math.abs(denom) < 1e-4 ? 1 : denom);
       const z = -dy * SIN_TILT;
@@ -2551,7 +2575,6 @@
     ];
 
     function clipPolyByHalfPlane(poly, ax, ay, bx, by) {
-      // Оставляем точки p, для которых (p - m) · (a - b) <= 0 (ближе к a, чем к b)
       const mx = (ax + bx) * 0.5;
       const my = (ay + by) * 0.5;
       const nx = bx - ax;
@@ -2584,7 +2607,6 @@
       return out;
     }
 
-    /* Сварка близких вершин + детерминированный многоуровневый фрактальный излом общих рёбер */
     function snapKey(p) {
       return `${Math.round(p.x * 2)}_${Math.round(p.y * 2)}`;
     }
@@ -2613,7 +2635,6 @@
         let py = a.y + dy * t;
         if (i > 0 && i < segs) {
           const env = Math.sin(t * Math.PI);
-          // 3 октавы излома для выразительных рваных контурных границ
           const w1 = Math.sin(t * Math.PI * 2.0 + seedBase * 0.13) * Math.min(18, len * 0.14);
           const w2 = hashNoise(i * 1.7, seedBase * 0.1, 3, 71) * Math.min(11, len * 0.09);
           const w3 = hashNoise(i * 3.9, seedBase * 0.3, 9, 193) * Math.min(5.5, len * 0.045);
@@ -2667,7 +2688,6 @@
       }
 
       const outerPath = polyToProjectedSvgPath(OUTER_POLY);
-      // Нижняя кромка 3D-голостола
       const frontEdgePts = [];
       for (let i = 4; i <= 5; i++) {
         const p1 = OUTER_POLY[i];
@@ -2708,7 +2728,6 @@
         for (let x = 0; x < W; x++) {
           const nx = x / W;
 
-          // Диагональный багрово-янтарный разлом туманности
           const diag = Math.abs((nx + ny) - 1.02);
           const band = Math.exp(-diag * diag * 7.2);
 
@@ -2717,7 +2736,6 @@
           const cloud = Math.max(0, Math.min(1, 0.5 + n1 * 0.55 + n2 * 0.35));
           const dustLane = Math.max(0, Math.min(1, 0.55 - n2 * 0.72));
 
-          // Регионы оттенков (багровый верх-право, янтарь-медь низ-лево, дымчато-зелёный низ-право)
           const crimsonZone = Math.exp(-((nx - 0.86) ** 2 + (ny - 0.14) ** 2) * 5.2);
           const amberZone   = Math.exp(-((nx - 0.18) ** 2 + (ny - 0.84) ** 2) * 5.8)
                             + Math.exp(-((nx - 0.67) ** 2 + (ny - 0.25) ** 2) * 14.0) * 0.85;
@@ -2729,7 +2747,6 @@
           let g = 4 + intensity * (20 + amberZone * 66 + sageZone * 62 + band * 22);
           let b = 5 + intensity * (18 + crimsonZone * 38 + sageZone * 52 + band * 16);
 
-          // Пылевые провалы в центре
           const coreDark = Math.exp(-((nx - 0.52) ** 2 + (ny - 0.56) ** 2) * 9.0) * 0.55;
           r *= (1 - coreDark);
           g *= (1 - coreDark);
@@ -2744,7 +2761,6 @@
       }
       ctx.putImageData(img, 0, 0);
 
-      // Плотный слой из 720 далёких микрозвёзд со сгущением вдоль диагонального разлома
       let s = 918273;
       const nextRand = () => {
         s = (s * 16807) % 2147483647;
@@ -2775,7 +2791,6 @@
       }
     }
 
-    /* Живой анимированный слой космоса: мерцающие звёзды, блики, дрейфующая пыль, дыхание туманности и метеоры */
     let spaceFxInitialized = false;
     function initSpaceFxCanvas() {
       if (spaceFxInitialized) return;
@@ -3059,7 +3074,6 @@
       c.height = size;
       const ctx = c.getContext("2d");
 
-      // Вспомогательная отрисовка половины кольца (задняя / передняя)
       const drawRingHalf = (front) => {
         if (!hasRings) return;
         const rc = cfg.ringCol || [195, 185, 175];
@@ -3087,7 +3101,6 @@
 
       drawRingHalf(false);
 
-      // Попиксельная сфера с рельефом, терминатором и атмосферным свечением
       const img = ctx.getImageData(0, 0, size, size);
       const d = img.data;
       const [lx, ly, lz] = cfg.light;
@@ -3100,7 +3113,6 @@
           if (r2 > 1.0) continue;
 
           const dz = Math.sqrt(Math.max(0, 1 - r2));
-          // Сферические координаты для текстуры без растяжения
           const lon = Math.atan2(dx, dz) * 1.8;
           const lat = Math.asin(Math.max(-1, Math.min(1, dy))) * 1.8;
 
@@ -3138,19 +3150,15 @@
           cg = cg + (cfg.c3[1] - cg) * t2 * (cfg.kind === "terra" ? 0.85 : 0.45);
           cb = cb + (cfg.c3[2] - cb) * t2 * (cfg.kind === "terra" ? 0.85 : 0.45);
 
-          // Резкий кинематографический терминатор (глубокая ночная сторона)
           const ndotl = dx * lx + dy * ly + dz * lz;
           const diff = Math.max(0, Math.min(1, (ndotl + 0.14) * 1.15));
           const shade = 0.07 + Math.pow(diff, 1.35) * 1.05;
-
-          // Атмосферный ободок (Fresnel) на освещённой кромке
           const fresnel = Math.pow(1 - dz, 2.8) * Math.max(0.12, diff);
 
           let outR = cr * shade + cfg.rim[0] * fresnel * 0.55 + emissive * 245;
           let outG = cg * shade + cfg.rim[1] * fresnel * 0.55 + emissive * 92;
           let outB = cb * shade + cfg.rim[2] * fresnel * 0.55 + emissive * 18;
 
-          // Мягкое сглаживание края сферы
           const edgeAlpha = r2 > 0.92 ? Math.max(0, (1 - r2) / 0.08) : 1;
           const idx = (py * size + px) * 4;
           d[idx]     = Math.max(0, Math.min(255, outR));
@@ -3242,7 +3250,6 @@
       return `<image href="${tex}" x="${-box / 2}" y="${-box / 2}" width="${box}" height="${box}" preserveAspectRatio="xMidYMid meet" />`;
     }
 
-    /* Чистые контрастные векторные иконки типов ресурсов (без кругов вокруг них) */
     function getGlyphInnerSvg(type) {
       switch (type) {
         case "Центральный сектор":
@@ -3388,7 +3395,6 @@
 
       const tokensDisabled = state.data.activeEventName === "Сбой на мануфакторумах";
 
-      // Сортируем альянсы по ПО, при равенстве — по сумме боевых очков 20–0
       const ranked = state.data.alliances.slice().sort((a, b) => {
         if (b.po !== a.po) return b.po - a.po;
         return b.battlePts - a.battlePts;
@@ -3397,7 +3403,7 @@
       list.innerHTML = ranked.map((ally, idx) => {
         const col = getAllianceColor(ally.name);
         const rank = idx + 1;
-        const priority = ranked.length - idx; // #1 — слабейший альянс
+        const priority = ranked.length - idx;
         const ownedSectors = state.data.sectors.filter(s => s.owner === ally.name);
         const nonHqCount = ownedSectors.filter(s => s.type !== "Штаб" && s.type !== "Центральный сектор").length;
         const activeTokens = tokensDisabled
@@ -3500,7 +3506,6 @@
 
       const { paths, outerPath, rimPath } = computeVoronoiTerritories();
 
-      // 1. Перспективная тактическая сетка и 3D-кромка голостола
       let gridLines = "";
       for (let gx = 160; gx <= 1040; gx += 110) {
         const p1 = projectPoint(gx, 72);
@@ -3524,7 +3529,6 @@
         <g clip-path="url(#subsectorOuterClip)">${gridLines}</g>
       `;
 
-      // 2. Контурные территории с заливкой в цвет альянса
       const isDimmed = (sec) => {
         if (state.freeOnly) return sec.owner !== "Свободен";
         if (state.filterAlliance) return sec.owner !== state.filterAlliance;
@@ -3559,7 +3563,6 @@
         `;
       }).join("");
 
-      // 3. Анимированные траектории рейдов (от Штаба атакующего к целевому сектору)
       const hqByAlliance = {
         "Контроль": "S01",
         "Разрушение": "S02",
@@ -3595,7 +3598,6 @@
         layerRaids.innerHTML = "";
       }
 
-      // 4. Сортировка по глубине Y (дальние рисуются раньше ближних) + 3D-планеты и чистые иконки ресурсов
       const sortedSectors = state.data.sectors.slice().sort((a, b) => {
         const ya = (state.coords[a.id] || { y: 420 }).y;
         const yb = (state.coords[b.id] || { y: 420 }).y;
@@ -3621,7 +3623,6 @@
         const dim = isDimmed(sec);
         const iconColor = sec.owner === "Свободен" ? "#d6f5e0" : "#ffffff";
 
-        // Тактические маркеры (без текстовых подписей на карте)
         let markerMarkup = "";
         if (state.showMarkers) {
           if (sec.status === "Варп-шторм") {
@@ -3652,7 +3653,6 @@
           }
         }
 
-        // Угловые скобки захвата цели [ ]
         const bLen = Math.max(5, 7 * depthScale);
         const bracketsMarkup = `
           <g class="select-brackets" stroke="${sel ? "#c4ff4d" : color}" stroke-width="${sel ? 2 : 1.5}" fill="none">
@@ -3697,7 +3697,6 @@
         });
       });
 
-      // В режиме редактора разрешаем перетаскивать планеты мышкой
       if (state.editorMode && state.adminPin) {
         document.querySelectorAll(".sector-node").forEach(node => {
           node.addEventListener("pointerdown", (e) => {
@@ -3969,7 +3968,7 @@
         <div class="rule-card" style="font-size:10.5px; display:flex; flex-direction:column; gap:5px;">
           <div><b style="color:#ff4d5a;">⊕ Красный прицел</b> — цель Рейда Наёмника</div>
           <div><b style="color:#e879f9;">◎ Пурпурный вихрь</b> — сектор закрыт Варп-штормом</div>
-          <div><b style="color:#fbbf24;">✦ Золотая звезда</b> — стол с лотом «Высокие ставки»</div>
+          <div><b style="color:#fbbf24;">✦ Золотая звезда</b> — матч с лотом «Высокие ставки»</div>
         </div>
       `;
     }
@@ -4057,7 +4056,6 @@
       const author = document.getElementById("subAuthor").value.trim() || m.attacker;
       const comment = document.getElementById("subComment").value.trim();
 
-      // Прямое редактирование счёта организатором (без очереди заявок)
       if (state.directAdminScoreEdit && state.adminPin) {
         const sec = state.data.sectors.find(s => s.id === m.sectorId);
         let newOwner = "";
@@ -4086,7 +4084,7 @@
             await loadCampaignData(true);
             return;
           } catch (err) {
-            showToast("Ошибка записи в Apps Script: " + err.message, "err");
+            showToast("Ошибка записи в Apps Script: " + formatApiError(err.message), "err");
             return;
           }
         }
@@ -4129,12 +4127,11 @@
           showToast("Счёт отправлен организатору на подтверждение!");
           return;
         } catch (err) {
-          showToast("Не удалось отправить в Apps Script: " + err.message, "err");
+          showToast("Не удалось отправить в Apps Script: " + formatApiError(err.message), "err");
           return;
         }
       }
 
-      // Демо-режим (сохраняем локально)
       state.submissions.unshift(sub);
       saveLocalSubmissions();
       closeModal("modalSubmit");
@@ -4266,7 +4263,7 @@
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || "Ошибка сервера");
         } catch (err) {
-          showToast("Ошибка Apps Script: " + err.message, "err");
+          showToast("Ошибка Apps Script: " + formatApiError(err.message), "err");
           return;
         }
       }
@@ -4316,7 +4313,7 @@
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || "Ошибка сервера");
         } catch (err) {
-          showToast("Ошибка сохранения: " + err.message, "err");
+          showToast("Ошибка сохранения: " + formatApiError(err.message), "err");
           return;
         }
       }
@@ -4352,7 +4349,7 @@
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || "Ошибка сервера");
         } catch (err) {
-          showToast("Ошибка обновления тура: " + err.message, "err");
+          showToast("Ошибка обновления тура: " + formatApiError(err.message), "err");
           return;
         }
       }
@@ -4390,7 +4387,7 @@
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || "Ошибка сервера");
         } catch (err) {
-          showToast("Ошибка сохранения стадии: " + err.message, "err");
+          showToast("Ошибка сохранения стадии: " + formatApiError(err.message), "err");
           return;
         }
       }
@@ -4402,7 +4399,6 @@
       if (stageSel) stageSel.value = String(stageId);
       showToast(`Стадия тура переключена: ${st.full}`);
     }
-
 
     const PLAYER_ROLES = ["Не назначена", "Рейдер", "Защитник", "Чемпион", "Скаут"];
 
@@ -4551,7 +4547,6 @@
       const [defender, allyB] = rawB.split("|");
       const sec = state.data.sectors.find(s => s.id === sectorId);
 
-      // Подбираем свободный слот нужной категории (номер стола скрыт и выбирается автоматически)
       const kindKey = kind.toLowerCase().slice(0, 6);
       const slot = state.data.matches.find(x =>
         String(x.kind || "").toLowerCase().includes(kindKey) && !isMatchAssigned(x)
@@ -4630,16 +4625,33 @@
     }
 
     async function adminSaveMapCoordsToCloud() {
-      if (!state.adminPin) return;
+      if (!state.adminPin) {
+        showToast("Сначала войдите в режим организатора (🔒 АДМИН)", "warn");
+        return;
+      }
       try { localStorage.setItem(LS_COORDS_KEY, JSON.stringify(state.coords)); } catch {}
       if (state.config.apiUrl) {
         try {
+          const compactCoords = {};
+          Object.keys(state.coords).forEach(k => {
+            compactCoords[k] = {
+              x: Math.round(Number(state.coords[k].x) || 0),
+              y: Math.round(Number(state.coords[k].y) || 0)
+            };
+          });
           const res = await fetch(state.config.apiUrl, {
             method: "POST",
+            redirect: "follow",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({ action: "saveMapCoords", pin: state.adminPin, coords: state.coords })
+            body: JSON.stringify({ action: "saveMapCoords", pin: state.adminPin, coords: compactCoords })
           });
-          const data = await res.json();
+          const rawText = await res.text();
+          let data;
+          try {
+            data = JSON.parse(rawText);
+          } catch {
+            throw new Error("Сервер вернул не JSON (проверьте доступ 'Все' в Apps Script)");
+          }
           if (!data.ok) throw new Error(data.error || "Ошибка сервера");
           showToast("Координаты планет сохранены в Google Таблицу для всех игроков!");
           return;
@@ -4690,6 +4702,11 @@
           if (r[4]) sec.status = r[4];
           if (r[5] && !isNaN(Number(r[5]))) sec.basePo = Number(r[5]);
           if (r[10]) sec.rule = r[10];
+          const cx = Number(r[11]);
+          const cy = Number(r[12]);
+          if (r[11] !== undefined && r[11] !== "" && !isNaN(cx) && !isNaN(cy) && state.coords[id]) {
+            state.coords[id] = { x: cx, y: cy };
+          }
         }
       }
 
@@ -4881,7 +4898,7 @@
             return;
           }
         } catch (err) {
-          if (!silent) showToast("Ошибка Apps Script — показаны демо-данные", "warn");
+          if (!silent) showToast("Ошибка Apps Script — показаны стартовые данные", "warn");
         }
       } else if (csvMap || csvDash) {
         try {
@@ -4902,7 +4919,7 @@
           if (!silent) showToast("Данные загружены из Google Sheets CSV");
           return;
         } catch (err) {
-          if (!silent) showToast("Ошибка загрузки CSV — показаны демо-данные", "warn");
+          if (!silent) showToast("Ошибка загрузки CSV — показаны стартовые данные", "warn");
         }
       }
       state.dataSourceLabel = "КАМПАНИЯ • СТАРТ ТУРА 1";
@@ -5000,7 +5017,6 @@
     }
 
     function initUiBindings() {
-      // Переключатели верхнего HUD и слоёв
       document.getElementById("hudDirectiveBtn").addEventListener("click", () => {
         state.activeTab = "events";
         renderRightPanel();
@@ -5113,7 +5129,6 @@
         renderAll();
       });
 
-      // Кнопки редактора координат
       document.getElementById("btnCopyCoords").addEventListener("click", () => {
         copyTextSafe(JSON.stringify(state.coords, null, 2), "JSON координат скопирован в буфер!");
       });
@@ -5124,7 +5139,6 @@
         showToast("Координаты планет сброшены по умолчанию");
       });
 
-      // Вкладки правой панели
       document.querySelectorAll(".tab-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           state.activeTab = btn.getAttribute("data-tab");
@@ -5132,7 +5146,6 @@
         });
       });
 
-      // Мобильные шторки
       document.getElementById("btnMobLeft").addEventListener("click", () => {
         document.getElementById("rightPanel").classList.remove("mobile-open");
         document.getElementById("leftPanel").classList.toggle("mobile-open");
@@ -5142,7 +5155,6 @@
         document.getElementById("rightPanel").classList.toggle("mobile-open");
       });
 
-      // Модальные окна
       document.querySelectorAll("[data-close]").forEach(btn => {
         btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close")));
       });
@@ -5157,13 +5169,11 @@
         }
       });
 
-      // Сдача счёта
       document.getElementById("btnSubmitScore").addEventListener("click", () => openSubmitModal());
       document.getElementById("subMatchSelect").addEventListener("change", updateSubmitPreview);
       document.getElementById("subScoreSlider").addEventListener("input", updateSubmitPreview);
       document.getElementById("btnSendSubmission").addEventListener("click", handleSendSubmission);
 
-      // Админ-панель
       document.getElementById("btnAdmin").addEventListener("click", openAdminModal);
       document.getElementById("btnAdminLogin").addEventListener("click", handleAdminLogin);
       document.getElementById("adminPinInput").addEventListener("keydown", (e) => {
@@ -5179,7 +5189,6 @@
         showToast("Выход из режима организатора");
       });
 
-      // Настройки и интеграция
       document.getElementById("btnSettings").addEventListener("click", () => {
         document.getElementById("cfgApiUrl").value = state.config.apiUrl || "";
         document.getElementById("cfgCsvMap").value = state.config.csvMap || "";
@@ -5228,7 +5237,7 @@
         applyCustomBackground();
         loadCustomPlanetPack();
         renderAll();
-        showToast("Сброшено к демонстрационным данным Тура 1");
+        showToast("Сброшено к стартовым данным Тура 1");
       });
     }
 
