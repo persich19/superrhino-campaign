@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Предел Угасших Маяков // Ауспекс МК.IX</title>
+  <title>Сектор Вигилия Ультима // Ауспекс МК.IX</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
@@ -1497,7 +1497,7 @@
           </svg>
         </div>
         <div class="brand-text">
-          <span class="brand-title">ПРЕДЕЛ УГАСШИХ МАЯКОВ</span>
+          <span class="brand-title">СЕКТОР ВИГИЛИЯ УЛЬТИМА</span>
           <span class="brand-sub desktop-only">АУСПЕКС МК.IX • КАМПАНИЯ • 2000 PTS</span>
         </div>
       </div>
@@ -1797,7 +1797,7 @@
             <div class="info-grid" style="margin-top:6px;">
               <div class="field-group">
                 <label class="field-label" for="adminTourNum">Номер тура</label>
-                <input type="number" min="1" max="12" class="field-input" id="adminTourNum" />
+                <input type="number" min="1" max="5" class="field-input" id="adminTourNum" />
               </div>
               <div class="field-group">
                 <label class="field-label" for="adminEventSelect">Активный ивент D10</label>
@@ -1809,6 +1809,8 @@
               <select class="field-select" id="adminStageSelect"></select>
             </div>
             <button class="hud-btn admin-on btn-full" id="btnAdminSaveTour" style="margin-top:8px;">СОХРАНИТЬ ПАРАМЕТРЫ ТУРА</button>
+            <button type="button" class="hud-btn primary btn-full" id="btnFinishTour" style="margin-top:8px;">Закончить текущий тур</button>
+            <div id="adminTourFinishStatus" role="status"></div>
           </div>
 
           <!-- Блок 2: Редактор карты (только для админа) -->
@@ -2621,7 +2623,9 @@
       "    const published = Number(props.getProperty('AUCTION_SHEET_TOUR'));",
       "    const auctionOpen = tourStage >= 3 && (!published || published === tour);",
       "    const auctionRows = readSheetValues_(ss, 'Аукцион');",
-      "    return { tourStage, dash: readPublicDash_(ss, auctionOpen ? 3 : 1),",
+      "    const lastTourResult = readTourResult_(props, tour === 5 && props.getProperty('CAMPAIGN_FINISHED') ? 5 : tour - 1);",
+      "    return { tourStage, lastTourResult, dash: readPublicDash_(ss, auctionOpen ? 3 : 1),",
+      "      matches: readSheetValues_(ss, 'Матчи тура'),",
       "      auction: readPublicAuction_(ss, auctionOpen ? 3 : 1, auctionRows),",
       "      auctionBalances: auctionOpen && published ? auctionBalancesFromSheet_(auctionRows) : [] };",
       "  });",
@@ -2631,7 +2635,6 @@
       "    ...auctionState,",
       "    mapCoords: campaignProperties_().getProperty('MAP_COORDS') || '',",
       "    map: readSheetValues_(ss, 'Карта'),",
-      "    matches: readSheetValues_(ss, 'Матчи тура'),",
       "    events: readSheetValues_(ss, 'Ивенты'),",
       "    players: publicPlayerRows_(ss),",
       "    pendingCount: subs.filter(function(s) { return s.status === 'Ожидает'; }).length",
@@ -2652,6 +2655,7 @@
       "      const id = 'SUB-' + Utilities.getUuid();",
       "      const tour = currentTour_(ss);",
       "      if (body.tour && Number(body.tour) !== tour) throw new Error('Результат относится к другому туру');",
+      "      if (readTourResult_(campaignProperties_(), tour)) throw new Error('Итоги тура уже зафиксированы');",
       "      if (sh.getRange(1, 12).getValue() === '') sh.getRange(1, 12).setValue('Тур');",
       "      sh.appendRow([id, new Date().toISOString(), body.tableId, body.sectorId, body.sideA, body.sideB, body.scoreA, body.scoreB, body.author || '', body.comment || '', 'Ожидает', tour]);",
       "      notifyTelegram_('Новая заявка на счёт: ' + body.sideA + ' ' + body.scoreA + ':' + body.scoreB + ' ' + body.sideB);",
@@ -2698,6 +2702,7 @@
       "        if (action === 'saveAuctionDraft') return saveAuctionDraft_(ss, body);",
       "        const info = auctionEditor_(ss);",
       "        if (action === 'resetAuction') {",
+      "          if (readTourResult_(campaignProperties_(), info.tour)) throw new Error('Итоги тура уже зафиксированы');",
       "          if (Number(body.tour) !== info.tour) throw new Error('Аукцион относится к другому туру. Обновите панель организатора.');",
       "          if (body.revision !== info.revision) throw new Error('Аукцион уже изменён. Обновите панель организатора.');",
       "          resetAuction_(auctionSheet_(ss), info.tour);",
@@ -2747,6 +2752,7 @@
       "",
       "    if (action === 'clearMatch') {",
       "      const ok = withCampaignLock_(() => {",
+      "        if (readTourResult_(campaignProperties_(), currentTour_(ss))) throw new Error('Итоги тура уже зафиксированы');",
       "        archiveCompletedBattles_(ss, currentTour_(ss), body.tableId);",
       "        return clearMatchInSheet_(ss, body.tableId);",
       "      });",
@@ -2758,6 +2764,11 @@
       "      return written ? jsonOut({ ok: true }) : jsonOut({ ok: false, error: 'Стол не найден на листе Матчи тура' });",
       "    }",
       "",
+      "    if (action === 'finishTour') {",
+      "      const result = withCampaignLock_(() => finishTour_(ss, Number(body.tour)));",
+      "      return jsonOut({ ok: true, result });",
+      "    }",
+      "",
       "    if (action === 'updateTourEvent') {",
       "      const dash = ss.getSheetByName('Дашборд');",
       "      if (!dash) throw new Error('Лист Дашборд не найден');",
@@ -2765,6 +2776,7 @@
       "      if (!Number.isInteger(tour) || tour < 1 || tour > 5) throw new Error('Неверный номер тура');",
       "      withCampaignLock_(() => {",
       "        const previousTour = currentTour_(ss);",
+      "        if (readTourResult_(campaignProperties_(), previousTour)) throw new Error('Итоги тура уже зафиксированы. Для перехода используйте «Закончить текущий тур».');",
       "        if (body.expectedTour !== undefined && Number(body.expectedTour) !== previousTour) throw new Error('Текущий тур уже изменился. Обновите страницу.');",
       "        const changingTour = tour !== previousTour;",
       "        const tourCell = dash.getRange('C2');",
@@ -2794,6 +2806,7 @@
       "      withCampaignLock_(() => {",
       "        const tour = currentTour_(ss);",
       "        if (body.tour && Number(body.tour) !== tour) throw new Error('Стадия относится к другому туру');",
+      "        if (readTourResult_(campaignProperties_(), tour)) throw new Error('Итоги тура уже зафиксированы');",
       "        setCampaignStage_(ss, tour, body.tourStage);",
       "      });",
       "      return jsonOut({ ok: true });",
@@ -2823,6 +2836,132 @@
       "  } catch (err) {",
       "    return jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });",
       "  }",
+      "}",
+      "",
+      "function readTourResult_(props, tour) {",
+      "  return JSON.parse(props.getProperty('TOUR_RESULT_' + tour) || 'null');",
+      "}",
+      "",
+      "function tourMatchRows_(ss) {",
+      "  const sheet = ss.getSheetByName('Матчи тура');",
+      "  if (!sheet) throw new Error('Лист «Матчи тура» не найден');",
+      "  const range = sheet.getDataRange();",
+      "  const values = range.getDisplayValues();",
+      "  const c = findMatchCols_(values);",
+      "  if (c.hdrRow < 0 || [c.colAA, c.colAB, c.colSB].some(i => i < 0)) {",
+      "    throw new Error('Не найдены столбцы участников и счёта на листе «Матчи тура»');",
+      "  }",
+      "  const slots = values.slice(c.hdrRow + 1).flatMap((row, i) =>",
+      "    /^(?:T|Стол\\s*)?\\d+$/i.test(row[c.colId]) ? [{ row, number: c.hdrRow + 2 + i }] : []);",
+      "  return { sheet, range, slots, c };",
+      "}",
+      "",
+      "function readFinishedTour_(ss, dash, tour, matches) {",
+      "  const { slots, c } = matches;",
+      "  const current = slots.filter(({ row }) => !row[c.colTour] || Number(row[c.colTour]) === tour);",
+      "  const mercRequired = dash.getRange('C3').getDisplayValue() === 'Дикий Наёмник' ||",
+      "    REGISTERED_ALLIANCES.includes(auctionSheet_(ss).lots[0][7]);",
+      "  const requiredKind = kind => kind === 'Фланговый рейд' || kind === 'Центральный сектор';",
+      "  const countKind = kind => current.filter(({ row }) => row[c.colKind] === kind).length;",
+      "  if (countKind('Фланговый рейд') < 8 || countKind('Центральный сектор') < 2 || (mercRequired && !countKind('Рейд Наёмника'))) {",
+      "    throw new Error('В текущем туре отсутствуют обязательные столы или на них остались данные другого тура.');",
+      "  }",
+      "  const required = current.filter(({ row }) => requiredKind(row[c.colKind]) ||",
+      "    (mercRequired && row[c.colKind] === 'Рейд Наёмника') || row[c.colPA] || row[c.colPB] || row[c.colSA] || row[c.colSB]);",
+      "  const pending = required.filter(({ row }) => {",
+      "    if (!row[c.colPA] || !row[c.colPB] || row[c.colSA] === '' || row[c.colSB] === '') return true;",
+      "    const a = Number(row[c.colSA]), b = Number(row[c.colSB]);",
+      "    return !Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a + b !== 20;",
+      "  });",
+      "  if (pending.length) {",
+      "    throw new Error('Не сданы или не подтверждены результаты. Столы: ' + pending.map(({ row }) => row[c.colId]).join(', ') + '.');",
+      "  }",
+      "  const roster = participantTable_(ss);",
+      "  const role = roster.rows[roster.header]?.indexOf('Тур ' + tour);",
+      "  const scoutNames = new Set(required.filter(({ row }) => row[c.colKind] === 'Стычка скаутов')",
+      "    .flatMap(({ row }) => [participantNameKey_(row[c.colPA]), participantNameKey_(row[c.colPB])]));",
+      "  const missingScouts = roster.people.filter(player =>",
+      "    roster.rows[player.row - 1][role] === 'Скаут' && !scoutNames.has(participantNameKey_(player.name)));",
+      "  if (missingScouts.length) throw new Error('Нет результата Скаутов: ' + missingScouts.map(player => player.name).join(', ') + '.');",
+      "",
+      "  SpreadsheetApp.flush();",
+      "  const rows = dash.getDataRange().getValues();",
+      "  const alliances = REGISTERED_ALLIANCES.map(name => {",
+      "    const index = rows.findIndex(row => row[0] === name);",
+      "    const row = rows[index];",
+      "    if (!row || [2, 3, 4, 6, 10].some(col => typeof row[col] !== 'number' || !Number.isFinite(row[col]) || row[col] < 0)) {",
+      "      throw new Error('Проверьте формулы ПО и ОВ на «Дашборде» для альянса «' + name + '».');",
+      "    }",
+      "    return { name, row: index + 1, po: row[2], battlePoints: row[3], carry: row[6], nextOv: row[10] };",
+      "  });",
+      "  const historyRow = rows.findIndex(row => row[0] === 'Тур ' + tour) + 1;",
+      "  if (!historyRow) throw new Error('Не найдена строка тура в архиве «Дашборда».');",
+      "  const leader = alliances.slice().sort((a, b) => b.po - a.po || b.battlePoints - a.battlePoints)[0].name;",
+      "  return { tour, nextTour: tour < 5 ? tour + 1 : null, historyRow, leader, alliances };",
+      "}",
+      "",
+      "function clearFinishedMatchSlots_(matches, tour) {",
+      "  const { sheet, range, slots, c } = matches;",
+      "  const formulas = range.getFormulas();",
+      "  const columns = [c.colSec, c.colPA, c.colAA, c.colPB, c.colAB, c.colSA, c.colSB, c.colTokA, c.colTokB, c.colTour];",
+      "  const cells = slots.filter(({ row }) => !row[c.colTour] || Number(row[c.colTour]) <= tour)",
+      "    .flatMap(({ row, number }) => columns.filter(col => col >= 0 && row[col] !== '' && !formulas[number - 1][col])",
+      "      .map(col => {",
+      "        let letters = '';",
+      "        for (let n = col + 1; n; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + (n - 1) % 26) + letters;",
+      "        return letters + number;",
+      "      }));",
+      "  if (cells.length) sheet.getRangeList(cells).clearContent();",
+      "}",
+      "",
+      "function finishTour_(ss, expectedTour) {",
+      "  const props = campaignProperties_();",
+      "  const tour = currentTour_(ss);",
+      "  if (expectedTour !== tour) {",
+      "    const previous = readTourResult_(props, expectedTour);",
+      "    if (previous?.nextTour === tour) return previous;",
+      "    throw new Error('Текущий тур изменился. Обновите страницу.');",
+      "  }",
+      "  const recorded = readTourResult_(props, tour);",
+      "  if (tour === 5 && props.getProperty('CAMPAIGN_FINISHED')) return recorded;",
+      "  if (!recorded && Number(props.getProperty('TOUR_STAGE')) !== 6) {",
+      "    throw new Error('Завершение тура доступно на стадии «Игры и итоги».');",
+      "  }",
+      "  const dash = ss.getSheetByName('Дашборд');",
+      "  const matches = tourMatchRows_(ss);",
+      "  const auction = tour < 5 ? auctionSheet_(ss) : null;",
+      "  if (tour < 5 && dash.getRange('C2').getFormula()) throw new Error('Номер тура вычисляется формулой.');",
+      "  const result = recorded || readFinishedTour_(ss, dash, tour, matches);",
+      "  if (!recorded) {",
+      "    if (result.nextTour && result.alliances.some(ally => dash.getRange(ally.row, 5).getFormula())) {",
+      "      throw new Error('Стартовая казна на «Дашборде» вычисляется формулой и не может быть записана.');",
+      "    }",
+      "    archiveCompletedBattles_(ss, tour);",
+      "    archiveMercenaryTarget_(ss, tour);",
+      "    // Снимок нужен для продолжения операции, если запись в таблицы оборвётся после очистки.",
+      "    props.setProperty('TOUR_RESULT_' + tour, JSON.stringify(result));",
+      "  }",
+      "",
+      "  const { historyRow, alliances, nextTour } = result;",
+      "  dash.getRange(historyRow, 3, 1, 6).setValues([[",
+      "    ...alliances.map(ally => ally.po), result.leader, alliances.map(ally => ally.carry).join(' / ')",
+      "  ]]);",
+      "  if (!nextTour) {",
+      "    dash.getRange(historyRow, 9).setValue('✓ Завершён');",
+      "    SpreadsheetApp.flush();",
+      "    props.setProperty('CAMPAIGN_FINISHED', '1');",
+      "    return result;",
+      "  }",
+      "  resetAuction_(auction, nextTour);",
+      "  clearFinishedMatchSlots_(matches, tour);",
+      "  for (const ally of alliances) dash.getRange(ally.row, 5).setValue(ally.nextOv);",
+      "  if (!dash.getRange('C3').getFormula()) {",
+      "    dash.getRange('C3').setValue('Нет активного ивента');",
+      "  }",
+      "  setCampaignStage_(ss, nextTour, 1);",
+      "  SpreadsheetApp.flush();",
+      "  dash.getRange('C2').setValue(nextTour);",
+      "  return result;",
       "}",
       "",
       "function auctionSheet_(ss) {",
@@ -3214,6 +3353,7 @@
       "",
       "function assignMatchInSheet_(ss, m) {",
       "  if (m.tour && Number(m.tour) !== currentTour_(ss)) return { ok: false, error: 'Паринг относится к другому туру' };",
+      "  if (readTourResult_(campaignProperties_(), currentTour_(ss))) return { ok: false, error: 'Итоги тура уже зафиксированы' };",
       "  const sh = ss.getSheetByName('Матчи тура');",
       "  if (!sh) return { ok: false, error: 'Лист Матчи тура не найден' };",
       "  const vals = sh.getDataRange().getDisplayValues();",
@@ -3327,6 +3467,7 @@
       "",
       "function writeMatchScore_(ss, tableId, scoreA, scoreB, tour) {",
       "  if (tour && Number(tour) !== currentTour_(ss)) throw new Error('Результат относится к другому туру');",
+      "  if (readTourResult_(campaignProperties_(), currentTour_(ss))) throw new Error('Итоги тура уже зафиксированы');",
       "  if (!Number.isInteger(scoreA) || !Number.isInteger(scoreB) || scoreA < 0 || scoreB < 0 || scoreA + scoreB !== 20) {",
       "    throw new Error('Сумма целых неотрицательных очков должна равняться 20');",
       "  }",
@@ -4311,7 +4452,7 @@
     function renderHUD() {
       const tourStr = String(state.data.tour || 1).padStart(2, "0");
       const tourBadgeEl = document.getElementById("hudTourBadge");
-      if (tourBadgeEl) tourBadgeEl.textContent = `ТУР ${tourStr}`;
+      if (tourBadgeEl) tourBadgeEl.textContent = state.data.lastTourResult?.tour === 5 ? "КАМПАНИЯ ЗАВЕРШЕНА" : `ТУР ${tourStr}`;
       const eventTitleEl = document.getElementById("hudEventTitle");
       if (eventTitleEl) eventTitleEl.textContent = `ИВЕНТ: ${(state.data.activeEventName || "—").toUpperCase()}`;
 
@@ -5669,7 +5810,9 @@
           });
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || "Ошибка сервера");
+          if (data.id) sub.id = data.id;
           state.submissions.unshift(sub);
+          if (state.serverPendingCount !== null) state.serverPendingCount++;
           saveLocalSubmissions();
           closeModal("modalSubmit");
           renderHUD();
@@ -5778,6 +5921,7 @@
 
     function renderAdminWorkView() {
       document.getElementById("adminTourNum").value = state.data.tour;
+      document.getElementById("btnFinishTour").disabled = !state.config.apiUrl || state.data.lastTourResult?.tour === 5;
       const evSel = document.getElementById("adminEventSelect");
       evSel.innerHTML = `<option value="${NO_ACTIVE_EVENT}">${NO_ACTIVE_EVENT}</option>` + state.data.events.map(ev =>
         `<option value="${escapeHtml(ev.name)}">[${ev.d10}] ${escapeHtml(ev.name)}</option>`
@@ -6087,6 +6231,55 @@
         renderAll();
       }
       showToast(`Сектор ${sec.id} обновлён: ${sec.name} (${newOwner})`);
+    }
+
+    async function handleFinishTour() {
+      if (!state.adminPin || !state.config.apiUrl) return;
+      const tour = Number(state.data.tour);
+      const message = tour === 5
+        ? "Зафиксировать итоги тура 5 и завершить кампанию?"
+        : `Зафиксировать итоги тура ${tour}, перенести ОВ и открыть тур ${tour + 1}?`;
+      if (!window.confirm(message)) return;
+      const button = document.getElementById("btnFinishTour");
+      const save = document.getElementById("btnAdminSaveTour");
+      const status = document.getElementById("adminTourFinishStatus");
+      button.disabled = save.disabled = true;
+      status.textContent = "Проверяем результаты и рассчитываем итоги…";
+      try {
+        const { result } = await campaignRequest("finishTour", { tour }, true);
+        if (!result) throw new Error("Сервер не вернул итоги тура.");
+        state.data.lastTourResult = result;
+        if (result.nextTour) {
+          state.data.tour = result.nextTour;
+          state.data.tourStage = 1;
+          state.data.activeEventName = NO_ACTIVE_EVENT;
+          clearAuctionDisplay();
+          for (const tally of result.alliances) {
+            const ally = state.data.alliances.find(item => item.name === tally.name);
+            if (ally) ally.treasuryStart = ally.cashLeft = tally.nextOv;
+          }
+          state.data.matches = state.data.matches.map(match => ({
+            ...match, tour: undefined, attacker: "", defender: "", allyA: "", allyB: "",
+            scoreA: null, scoreB: null, token: "", tokenB: "",
+            sectorId: match.kind === "Центральный сектор" ? "CENTER" : ""
+          }));
+          auctionEditorKey = "";
+          try { localStorage.setItem(LS_STAGE_KEY, "1"); } catch {}
+        }
+        await loadCampaignData(true);
+        renderAdminWorkView();
+        const heading = result.nextTour ? `Тур ${tour} завершён. Открыт тур ${result.nextTour}.` : "Кампания завершена.";
+        status.textContent = heading;
+        const details = document.createElement("div");
+        details.textContent = result.alliances.map(ally => `${ally.name} — ${ally.po} ПО${result.nextTour ? `, ${ally.nextOv} ОВ на новый тур` : ""}`).join(" · ");
+        status.append(details);
+        showToast(heading);
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        button.disabled = state.data.lastTourResult?.tour === 5;
+        save.disabled = false;
+      }
     }
 
     async function adminSaveTourEvent() {
@@ -6728,6 +6921,7 @@
           const json = await res.json();
           if (json && json.ok) {
             if (json.tourStage) state.data.tourStage = Number(json.tourStage);
+            if ("lastTourResult" in json) state.data.lastTourResult = json.lastTourResult;
             if (json.mapCoords) {
               try {
                 const parsedCoords = JSON.parse(json.mapCoords);
@@ -7116,6 +7310,7 @@
         if (e.key === "Enter") handleAdminLogin();
       });
       document.getElementById("btnAdminSaveTour").addEventListener("click", adminSaveTourEvent);
+      document.getElementById("btnFinishTour").addEventListener("click", handleFinishTour);
       document.getElementById("btnAdminLogout").addEventListener("click", () => {
         endAdminSession();
         showToast("Выход из режима организатора");
