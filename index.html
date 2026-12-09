@@ -586,7 +586,10 @@
       cursor: grab;
       touch-action: none;
     }
-    .map-stage:active {
+    .map-stage:active,
+    .map-stage.is-dragging,
+    .map-stage.is-dragging .sector-node,
+    .map-stage.is-dragging .territory-group {
       cursor: grabbing;
     }
 
@@ -673,10 +676,6 @@
     .sector-node.is-selected .select-brackets {
       opacity: 1;
     }
-    .sector-node.is-dragging {
-      cursor: grabbing;
-    }
-
     .stellar-orbit {
       fill: none;
       stroke-width: .9;
@@ -729,9 +728,15 @@
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
     }
-    .storm-spin {
-      animation: slowSpin 14s linear infinite;
-      transform-origin: center;
+    .sector-node .storm-spin {
+      animation: slowSpin 20s linear infinite;
+      transform-origin: 0 0;
+    }
+    @keyframes emberGlow {
+      50% { opacity: .72; }
+    }
+    .sector-node .status-embers {
+      animation: emberGlow 3.8s ease-in-out infinite;
     }
     @keyframes pulseRing {
       0%, 100% { opacity: 0.95; transform: scale(1); }
@@ -739,6 +744,9 @@
     }
     .merc-pulse {
       animation: pulseRing 1.9s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .raid-arc-anim, .sector-node .storm-spin, .merc-pulse, .sector-node .status-embers { animation: none; }
     }
 
     /* Плавающие контролы поверх карты */
@@ -1559,6 +1567,12 @@
             <defs>
               <!-- Текстуры S01–S33 из наборов «Терновый Предел» и «Веспер». -->
               <image id="tombWorldTexture" x="-17" y="-17" width="34" height="34" href="./assets/tombWorldTexture.webp" />
+              <image id="hiveWorldTexture1" x="-17" y="-17" width="34" height="34" href="./assets/hive-world-1.webp" />
+              <image id="hiveWorldTexture2" x="-17" y="-17" width="34" height="34" href="./assets/hive-world-2.webp" />
+              <image id="forgeWorldTexture1" x="-17" y="-17" width="34" height="34" href="./assets/forge-world-1.webp" />
+              <image id="forgeWorldTexture2" x="-17" y="-17" width="34" height="34" href="./assets/forge-world-2.webp" />
+              <image id="armoryWorldTexture1" x="-17" y="-17" width="34" height="34" href="./assets/armory-world-1.webp" />
+              <image id="armoryWorldTexture2" x="-17" y="-17" width="34" height="34" href="./assets/armory-world-2.webp" />
               <image id="planetTextureS01" x="-20.69" y="-20.69" width="41.37" height="41.37" href="./assets/planetTextureS01.webp" />
               <image id="planetTextureS02" x="-23.41" y="-23.41" width="46.81" height="46.81" href="./assets/planetTextureS02.webp" />
               <image id="planetTextureS03" x="-30.80" y="-30.80" width="61.59" height="61.59" href="./assets/planetTextureS03.webp" />
@@ -1626,6 +1640,37 @@
               <pattern id="raidedHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
                 <line x1="0" y1="0" x2="0" y2="10" stroke="#ff4d5a" stroke-width="2" stroke-opacity="0.32" />
               </pattern>
+              <pattern id="raiderHatch" width="13" height="13" patternUnits="userSpaceOnUse" patternTransform="rotate(24)">
+                <path d="M0 1v6m6 2v4" stroke="#ffae59" stroke-width="1.3" opacity=".48" />
+              </pattern>
+
+              <radialGradient id="warpHalo">
+                <stop offset=".45" stop-color="#9245c4" stop-opacity=".04" />
+                <stop offset=".76" stop-color="#ba5aff" stop-opacity=".22" />
+                <stop offset="1" stop-color="#a24ce6" stop-opacity="0" />
+              </radialGradient>
+              <g id="planetWarpArcs" fill="none" stroke-linecap="round">
+                <path d="M-19 3C-24-8-8-23 6-19S21-8 14-3M19-3C24 8 8 23-6 19S-21 8-14 3"
+                  stroke="#a049d8" stroke-width="3.4" opacity=".42" />
+                <path d="M-19 3C-24-8-8-23 6-19S21-8 14-3M19-3C24 8 8 23-6 19S-21 8-14 3"
+                  stroke="#df9bff" stroke-width="1.15" opacity=".87" />
+                <path d="M-17-5l4-1 .7-2 2.5-.2 1.7-3.8m25 17-4 1-.7 2-2.5.2-1.7 3.8"
+                  stroke="#f5c6ff" stroke-width=".75" opacity=".74" />
+              </g>
+              <g id="planetRaiderDamage" fill="none" stroke-linecap="round">
+                <path d="M-12-6l6 4 3-.3 5 5 4 1.5m-12-6.2-.6 3.3L-3 5M1-9l4 4 2 1 3 4"
+                  stroke="#221219" stroke-width="2.8" opacity=".72" />
+                <path d="M-12-6l6 4 3-.3 5 5 4 1.5m-12-6.2-.6 3.3L-3 5M1-9l4 4 2 1 3 4"
+                  stroke="#ffaa5c" stroke-width=".85" opacity=".94" />
+                <path d="M-8-17a19 19 0 0 0-8 8m24 26a19 19 0 0 0 8-8" stroke="#ffae59" stroke-width="1.2" opacity=".69" />
+              </g>
+              <g id="planetMercenaryDamage">
+                <path d="M-11-7l2-2.5 2.4-1.1 3.6 1.3 1.4 2.7-.8 3.9-3.1 1.7-3-.6-2.4-2.3Z M5 4l2.5-2L11 3l1 2.7-1 2.7-3.8 1.3-2.7-2.2Z"
+                  fill="#2a1017" stroke="#ec6370" stroke-width="1" opacity=".78" />
+                <path d="M-6.5-8.4l-1 2.1 1.8.8-1.2 2.3M9 4.2 7.8 6l1.7.8M-13-2h.3m10-9h.3M5.5 11h.3m7-8h.3"
+                  fill="none" stroke="#ff9580" stroke-width=".95" stroke-linecap="round" />
+                <path d="M-16-11a19 19 0 0 1 9-7m23 29a19 19 0 0 1-9 7" fill="none" stroke="#ff697d" stroke-width="1.4" stroke-dasharray="2.8 2" opacity=".81" />
+              </g>
 
               <!-- Наконечник стрелки рейда -->
               <marker id="raidArrowHead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -3560,10 +3605,7 @@
       directAdminScoreEdit: false,
       initialSyncPending: false,
       dataSourceLabel: "КАМПАНИЯ • СТАРТ ТУРА 1",
-      cam: { x: 0, y: 0, scale: 1 },
-      draggingSectorId: null,
-      isPanning: false,
-      panStart: { x: 0, y: 0, camX: 0, camY: 0 }
+      cam: { x: 0, y: 0, scale: 1 }
     };
 
     function loadStoredConfig() {
@@ -4122,20 +4164,58 @@
       return Math.max(11.5, Math.min(29.5, base + jitter * spread));
     }
 
+    const ARCHITECTURE_TEXTURES = new Map([
+      ["Мир-улей", "hiveWorldTexture"],
+      ["Мир-Кузница", "forgeWorldTexture"],
+      ["Мир-Оружейная", "armoryWorldTexture"]
+    ]);
+
     function getPlanetSvgMarkup(sec) {
       if (sec.type === "Центральный сектор") {
-        return `
-          <use href="#tombWorldTexture" />
-        `;
+        return '<use href="#tombWorldTexture" />';
       }
       const num = Number(sec.id.slice(1)) || 1;
       const custom = customPlanetUrls[(num - 1) % 28 + 1];
       if (custom) return `<image href="${escapeHtml(custom)}" x="-19" y="-19" width="38" height="38" />`;
+
+      const worldTexture = ARCHITECTURE_TEXTURES.get(sec.type);
+      if (worldTexture) {
+        const variant = num % 2 ? 1 : 2;
+        const rotation = (num % 4 - 1.5) * 8;
+        return `<use href="#${worldTexture}${variant}" transform="rotate(${rotation})" />`;
+      }
+
       const sectorId = num >= 1 && num <= 33 ? sec.id : "S01";
       const texture = `<use href="#planetTexture${sectorId}" />`;
       if (sec.type !== "Пограничный астероид") return texture;
       const silhouette = num % 2 ? "asteroidShapeB" : "asteroidShapeA";
       return `<g clip-path="url(#${silhouette})">${texture}</g>`;
+    }
+
+    const SECTOR_STATUS_VISUALS = new Map([
+      ["Варп-шторм", {
+        hatch: "stormHatch",
+        color: "#e879f9",
+        effect: '<circle r="25" fill="url(#warpHalo)" /><g class="storm-spin"><use href="#planetWarpArcs" /></g>',
+        legend: "Пурпурный вихрь"
+      }],
+      ["Разграблен Рейдером", {
+        hatch: "raiderHatch",
+        color: "#ffae59",
+        effect: '<use class="status-embers" href="#planetRaiderDamage" />',
+        legend: "Янтарные шрамы"
+      }],
+      ["Разграблен Наёмником", {
+        hatch: "raidedHatch",
+        color: "#ff697d",
+        effect: '<use class="status-embers" href="#planetMercenaryDamage" />',
+        legend: "Красные кратеры"
+      }]
+    ]);
+
+    function getPlanetStatusMarkup(sec) {
+      const visual = SECTOR_STATUS_VISUALS.get(sec.status);
+      return visual ? `<g class="planet-status" aria-hidden="true" pointer-events="none">${visual.effect}</g>` : "";
     }
 
     const SECTOR_GLYPHS = new Map([
@@ -4607,12 +4687,10 @@
         const strokeOpacity = isFree ? 0.28 : 0.72;
         const strokeWidth = sel ? 2.4 : (isFree ? 1.0 : 1.5);
 
-        let overlayHatch = "";
-        if (sec.status === "Варп-шторм") {
-          overlayHatch = `<path d="${d}" fill="url(#stormHatch)" pointer-events="none" />`;
-        } else if (sec.status === "Разграблен Наёмником") {
-          overlayHatch = `<path d="${d}" fill="url(#raidedHatch)" pointer-events="none" />`;
-        }
+        const statusVisual = SECTOR_STATUS_VISUALS.get(sec.status);
+        const overlayHatch = statusVisual
+          ? `<path d="${d}" fill="url(#${statusVisual.hatch})" pointer-events="none" />`
+          : "";
 
         return `
           <g class="territory-group ${sel ? "is-selected" : ""} ${hov ? "is-hovered" : ""} ${dim ? "is-dimmed" : ""}" data-sector="${sec.id}">
@@ -4695,14 +4773,6 @@
 
         let markerMarkup = "";
         if (state.showMarkers) {
-          if (sec.status === "Варп-шторм") {
-            const sr = planetR + 10 * depthScale;
-            markerMarkup += `
-              <g class="storm-spin" pointer-events="none">
-                <circle r="${sr.toFixed(1)}" fill="none" stroke="#e879f9" stroke-width="1.6" stroke-dasharray="8 5 2 5" opacity="0.9" />
-              </g>
-            `;
-          }
           if (isMercTarget) {
             const mr = planetR + 11 * depthScale;
             markerMarkup += `
@@ -4734,11 +4804,12 @@
 
         return `
           <g class="sector-node ${sel ? "is-selected" : ""} ${hov ? "is-hovered" : ""} ${dim ? "is-dimmed" : ""}" data-sector="${sec.id}" transform="translate(${proj.x.toFixed(1)}, ${proj.y.toFixed(1)})">
-            <title>${isCenter ? TOMB_WORLD_NAME : `${escapeHtml(sec.name)} · ${escapeHtml(sec.type)}${system ? ` · ${escapeHtml(system.name)}` : ""}`}</title>
+            <title>${isCenter ? TOMB_WORLD_NAME : `${escapeHtml(sec.name)} · ${escapeHtml(sec.type)}${system ? ` · ${escapeHtml(system.name)}` : ""}`}${SECTOR_STATUS_VISUALS.has(sec.status) ? ` · ${escapeHtml(sec.status)}` : ""}</title>
             <circle r="${(planetR + 8).toFixed(1)}" fill="transparent" />
             ${markerMarkup}
             <g class="sector-planet-wrap" transform="scale(${planetScale.toFixed(3)})">
               ${getPlanetSvgMarkup(sec)}
+              ${state.showMarkers ? getPlanetStatusMarkup(sec) : ""}
             </g>
             <g class="sector-map-badge" transform="translate(${badgeX.toFixed(1)}, ${badgeY.toFixed(1)}) scale(${badgeScale.toFixed(3)})">
               ${getGlyphBadgeMarkup(sec.type)}
@@ -4764,16 +4835,6 @@
           selectSector(sid, true);
         });
       });
-
-      if (state.editorMode && state.adminPin) {
-        document.querySelectorAll(".sector-node").forEach(node => {
-          node.addEventListener("pointerdown", (e) => {
-            e.stopPropagation();
-            state.draggingSectorId = node.getAttribute("data-sector");
-            node.classList.add("is-dragging");
-          });
-        });
-      }
     }
 
     function setHoveredSector(sectorId) {
@@ -5175,7 +5236,7 @@
       const col = getAllianceColor(sec.owner);
       const threshold = getCaptureThreshold(sec);
       const isRaided = sec.status === "Разграблен Наёмником";
-      const isStorm = sec.status === "Варп-шторм";
+      const statusVisual = SECTOR_STATUS_VISUALS.get(sec.status);
       const currentPo = sec.owner === "Свободен" || sec.type === "Центральный сектор" || isRaided
         ? 0
         : (sec.type === "Штаб" && sec.status === "Разграблен Рейдером" ? 5 : sec.basePo);
@@ -5188,7 +5249,10 @@
         <div class="dossier-hero">
           <div class="dossier-planet-preview">
             <svg width="70" height="70" viewBox="${isCenter ? "-21 -21 42 42" : "-32 -32 64 64"}" aria-hidden="true">
-              ${isCenter ? `<g transform="scale(.85)">${getPlanetSvgMarkup(sec)}</g>` : getPlanetSvgMarkup(sec)}
+              <g${isCenter ? ` transform="scale(${statusVisual ? .8 : .85})"` : ""}>
+                ${getPlanetSvgMarkup(sec)}
+                ${getPlanetStatusMarkup(sec)}
+              </g>
               ${isCenter ? "" : `<g transform="translate(16, 15) scale(1.05)">${getGlyphBadgeMarkup(sec.type)}</g>`}
             </svg>
           </div>
@@ -5198,7 +5262,7 @@
             ${defensiveFleetSector()?.id === sec.id ? '<div class="pill">Оборонительный флот · защищена от рейдов</div>' : ""}
             <div class="pill-row">
               <span class="pill" style="border-color:${col}; color:${col};">● ${escapeHtml(sec.owner)}</span>
-              <span class="pill ${isStorm || isRaided ? "warn" : ""}">${escapeHtml(sec.status)}</span>
+              <span class="pill"${statusVisual ? ` style="color:${statusVisual.color}; border-color:${statusVisual.color}66"` : ""}>${escapeHtml(sec.status)}</span>
             </div>
           </div>
         </div>
@@ -5398,7 +5462,8 @@
         <div class="rule-card-title" style="margin-top:8px;">МАРКЕРЫ НА КАРТЕ</div>
         <div class="rule-card" style="font-size:.875rem; display:flex; flex-direction:column; gap:5px;">
           <div><b style="color:#ff4d5a;">⊕ Красный прицел</b> — цель Рейда Наёмника</div>
-          <div><b style="color:#e879f9;">◎ Пурпурный вихрь</b> — сектор закрыт Варп-штормом</div>
+          ${Array.from(SECTOR_STATUS_VISUALS, ([status, { color, legend }]) =>
+            `<div><b style="color:${color};">${legend}</b> — ${status}</div>`).join("")}
           <div><b style="color:#90daf6;">◇ Голубой щит</b> — планета защищена Оборонительным флотом</div>
         </div>
       `;
@@ -6578,87 +6643,100 @@
       const stage = document.getElementById("radarStage");
       const svg = document.getElementById("auspexSvg");
       if (!stage || !svg) return;
+      let drag = null;
 
-      function clientToSvg(clientX, clientY) {
-        const pt = svg.createSVGPoint();
-        pt.x = clientX;
-        pt.y = clientY;
-        const ctm = svg.getScreenCTM();
-        if (!ctm) return { x: 600, y: 420 };
-        const p = pt.matrixTransform(ctm.inverse());
-        return {
-          x: (p.x - state.cam.x) / state.cam.scale,
-          y: (p.y - state.cam.y) / state.cam.scale
+      function moveCamera(x, y, scale = state.cam.scale) {
+        const { width, height } = svg.viewBox.baseVal;
+        const limitOffset = (offset, span) => {
+          const excess = span * (1 - scale);
+          const margin = span * .2;
+          return Math.max(Math.min(0, excess) - margin, Math.min(Math.max(0, excess) + margin, offset));
         };
+        state.cam = { x: limitOffset(x, width), y: limitOffset(y, height), scale };
+        applyCameraTransform();
       }
 
       stage.addEventListener("pointerdown", (e) => {
-        if (e.target.closest(".map-overlay-top, .map-overlay-bottom")) return;
-        if (state.draggingSectorId) return;
-        state.isPanning = true;
-        state.panStart = { x: e.clientX, y: e.clientY, camX: state.cam.x, camY: state.cam.y };
+        if (drag || !e.isPrimary || e.button !== 0 || e.target.closest(".map-overlay-top, .map-overlay-bottom")) return;
+        const matrix = svg.getScreenCTM();
+        if (!matrix) return;
+        const inverse = matrix.inverse();
+        const start = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse);
+        const sector = state.editorMode && state.adminPin ? e.target.closest(".sector-node") : null;
+        const sectorId = sector?.dataset.sector;
+        const raw = sectorId ? state.coords[sectorId] : null;
+        const projected = raw ? projectPoint(raw.x, raw.y) : null;
+        const { x, y, scale } = state.cam;
+        drag = {
+          pointerId: e.pointerId,
+          startX: e.clientX, startY: e.clientY,
+          previous: start, inverse,
+          sectorId,
+          offsetX: projected ? (start.x - x) / scale - projected.x : 0,
+          offsetY: projected ? (start.y - y) / scale - projected.y : 0,
+          moved: false,
+          coordinatesChanged: false
+        };
       });
 
       window.addEventListener("pointermove", (e) => {
-        if (state.draggingSectorId && state.editorMode && state.adminPin) {
-          const svgPt = clientToSvg(e.clientX, e.clientY);
-          const raw = unprojectPoint(svgPt.x, svgPt.y);
-          state.coords[state.draggingSectorId] = { x: Math.round(raw.x), y: Math.round(raw.y) };
-          renderMap();
-          return;
+        if (!drag || drag.pointerId !== e.pointerId) return;
+        if (!drag.moved) {
+          if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
+          drag.moved = true;
+          stage.setPointerCapture(e.pointerId);
+          stage.classList.add("is-dragging");
+          setHoveredSector(null);
         }
-        if (!state.isPanning) return;
-        const rect = stage.getBoundingClientRect();
-        const factorX = 1200 / Math.max(300, rect.width);
-        const factorY = 840 / Math.max(200, rect.height);
-        const factor = Math.max(factorX, factorY);
-        state.cam.x = Math.max(-520, Math.min(520, state.panStart.camX + (e.clientX - state.panStart.x) * factor));
-        state.cam.y = Math.max(-380, Math.min(380, state.panStart.camY + (e.clientY - state.panStart.y) * factor));
-        applyCameraTransform();
+
+        const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(drag.inverse);
+        const { x, y, scale } = state.cam;
+        if (drag.sectorId) {
+          if (!state.editorMode || !state.adminPin) return;
+          const raw = unprojectPoint((point.x - x) / scale - drag.offsetX, (point.y - y) / scale - drag.offsetY);
+          const coords = { x: Math.round(raw.x), y: Math.round(raw.y) };
+          const previous = state.coords[drag.sectorId];
+          if (coords.x === previous?.x && coords.y === previous?.y) return;
+          state.coords[drag.sectorId] = coords;
+          drag.coordinatesChanged = true;
+          renderMap();
+        } else {
+          moveCamera(x + point.x - drag.previous.x, y + point.y - drag.previous.y);
+          drag.previous = point;
+        }
       });
 
-      window.addEventListener("pointerup", () => {
-        if (state.draggingSectorId) {
+      function finishDrag(e) {
+        if (!drag || (e.type !== "blur" && drag.pointerId !== e.pointerId)) return;
+        if (e.type === "lostpointercapture" && e.target !== stage) return;
+        const { pointerId, coordinatesChanged } = drag;
+        drag = null;
+        stage.classList.remove("is-dragging");
+        if (stage.hasPointerCapture(pointerId)) stage.releasePointerCapture(pointerId);
+        if (coordinatesChanged) {
           try { localStorage.setItem(LS_COORDS_KEY, JSON.stringify(state.coords)); } catch {}
-          state.draggingSectorId = null;
         }
-        state.isPanning = false;
-      });
+      }
+      window.addEventListener("pointerup", finishDrag);
+      window.addEventListener("pointercancel", finishDrag);
+      window.addEventListener("blur", finishDrag);
+      stage.addEventListener("lostpointercapture", finishDrag);
+
+      function zoomCamera(factor) {
+        const { x, y, scale } = state.cam;
+        const nextScale = Math.max(.68, Math.min(2.4, scale * factor));
+        const ratio = nextScale / scale;
+        moveCamera(MAP_CX - (MAP_CX - x) * ratio, MAP_CY - (MAP_CY - y) * ratio, nextScale);
+      }
 
       stage.addEventListener("wheel", (e) => {
         e.preventDefault();
-        const delta = e.deltaY < 0 ? 1.12 : 0.89;
-        const oldScale = state.cam.scale;
-        const newScale = Math.max(0.68, Math.min(2.4, oldScale * delta));
-        const ratio = newScale / oldScale;
-        state.cam.x = MAP_CX - (MAP_CX - state.cam.x) * ratio;
-        state.cam.y = MAP_CY - (MAP_CY - state.cam.y) * ratio;
-        state.cam.scale = newScale;
-        applyCameraTransform();
+        zoomCamera(e.deltaY < 0 ? 1.12 : .89);
       }, { passive: false });
 
-      document.getElementById("btnZoomIn").addEventListener("click", () => {
-        const oldScale = state.cam.scale;
-        const newScale = Math.min(2.4, oldScale * 1.18);
-        const ratio = newScale / oldScale;
-        state.cam.x = MAP_CX - (MAP_CX - state.cam.x) * ratio;
-        state.cam.y = MAP_CY - (MAP_CY - state.cam.y) * ratio;
-        state.cam.scale = newScale;
-        applyCameraTransform();
-      });
-      document.getElementById("btnZoomOut").addEventListener("click", () => {
-        const oldScale = state.cam.scale;
-        const newScale = Math.max(0.68, oldScale * 0.84);
-        const ratio = newScale / oldScale;
-        state.cam.x = MAP_CX - (MAP_CX - state.cam.x) * ratio;
-        state.cam.y = MAP_CY - (MAP_CY - state.cam.y) * ratio;
-        state.cam.scale = newScale;
-        applyCameraTransform();
-      });
-      document.getElementById("btnZoomReset").addEventListener("click", () => {
-        state.cam = { x: 0, y: 0, scale: 1 };
-        applyCameraTransform();
-      });
+      document.getElementById("btnZoomIn").addEventListener("click", () => zoomCamera(1.18));
+      document.getElementById("btnZoomOut").addEventListener("click", () => zoomCamera(.84));
+      document.getElementById("btnZoomReset").addEventListener("click", () => moveCamera(0, 0, 1));
     }
 
     function initUiBindings() {
