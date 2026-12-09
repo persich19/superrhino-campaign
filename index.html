@@ -3555,7 +3555,7 @@
       showMarkers: true,
       crtOn: true,
       editorMode: false,
-      adminPin: sessionStorage.getItem(SS_PIN_KEY) || "",
+      adminPin: loadStoredAdminPin(),
       serverPendingCount: null,
       directAdminScoreEdit: false,
       initialSyncPending: false,
@@ -3575,6 +3575,11 @@
       } catch {
         return Object.assign({}, DEFAULT_CONFIG);
       }
+    }
+
+    function loadStoredAdminPin() {
+      try { return sessionStorage.getItem(SS_PIN_KEY) || ""; }
+      catch { return ""; }
     }
 
     function effectiveApiUrl(value) {
@@ -3600,10 +3605,10 @@
     function loadStoredSubmissions() {
       try {
         const raw = localStorage.getItem(LS_SUBS_KEY);
-        return raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEMO_SUBMISSIONS));
-      } catch {
-        return JSON.parse(JSON.stringify(DEMO_SUBMISSIONS));
-      }
+        const stored = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(stored)) return stored.filter(item => item && typeof item === "object");
+      } catch {}
+      return JSON.parse(JSON.stringify(DEMO_SUBMISSIONS));
     }
 
     function loadStoredStage() {
@@ -5591,7 +5596,7 @@
       document.getElementById("adminAuctionBalances").replaceChildren();
       document.getElementById("adminAuctionStatus").textContent = "";
       document.getElementById("adminAuctionActions").hidden = true;
-      sessionStorage.removeItem(SS_PIN_KEY);
+      try { sessionStorage.removeItem(SS_PIN_KEY); } catch {}
       closeModal("modalPlayerRoster");
       closeModal("modalMercenary");
       closeModal("modalSettings");
@@ -5645,7 +5650,7 @@
 
       adminLoginMessage = "";
       state.adminPin = pin;
-      sessionStorage.setItem(SS_PIN_KEY, pin);
+      try { sessionStorage.setItem(SS_PIN_KEY, pin); } catch {}
       document.getElementById("adminPinInput").value = "";
       renderAdminWorkView();
       document.getElementById("adminLoginView").style.display = "none";
