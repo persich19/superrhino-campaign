@@ -1836,6 +1836,7 @@
               <div class="btn-row" style="margin-top:8px;">
                 <button class="hud-btn" id="btnAdminSaveAuction">Сохранить черновик</button>
                 <button class="hud-btn admin-on" id="btnCalcAuction">Рассчитать аукцион</button>
+                <button type="button" class="hud-btn" id="btnResetAuction" style="border-color:var(--danger); color:#ff9da5;">Сбросить аукцион</button>
               </div>
             </div>
           </div>
@@ -1932,6 +1933,7 @@
                   <select class="field-select" id="adminMatchPlayerB"></select>
                 </div>
               </div>
+              <p id="adminPairingHint" role="status" style="color:var(--text-muted);"></p>
               <div class="info-grid" style="margin-top:6px;">
                 <div class="field-group">
                   <label class="field-label" for="adminMatchToken">Жетон стороны А</label>
@@ -2690,12 +2692,20 @@
       "      return jsonOut({ ok: true });",
       "    }",
       "",
-      "    if (action === 'getAuctionEditor' || action === 'saveAuctionDraft' || action === 'saveAuctionTargets') {",
+      "    if (['getAuctionEditor', 'saveAuctionDraft', 'saveAuctionTargets', 'resetAuction'].includes(action)) {",
       "      const editor = withCampaignLock_(() => {",
       "        if (action === 'getAuctionEditor') return auctionEditor_(ss);",
       "        if (action === 'saveAuctionDraft') return saveAuctionDraft_(ss, body);",
       "        const info = auctionEditor_(ss);",
+      "        if (action === 'resetAuction') {",
+      "          if (Number(body.tour) !== info.tour) throw new Error('Аукцион относится к другому туру. Обновите панель организатора.');",
+      "          if (body.revision !== info.revision) throw new Error('Аукцион уже изменён. Обновите панель организатора.');",
+      "          resetAuction_(auctionSheet_(ss), info.tour);",
+      "          setCampaignStage_(ss, info.tour, 2);",
+      "          return auctionEditor_(ss);",
+      "        }",
       "        if (Number(body.tour) !== info.tour || !info.closed) throw new Error('Аукцион этого тура ещё не завершён');",
+      "        if (body.revision !== info.revision) throw new Error('Аукцион уже изменён. Обновите панель организатора.');",
       "        const { sheet, lots, journalHeader } = auctionSheet_(ss);",
       "        if (journalHeader < 0) throw new Error('Журнал назначений не найден');",
       "        const targets = lots.map((row, i) => REGISTERED_ALLIANCES.includes(row[7]) ? String(body.targets?.[i] || '').trim().slice(0, 150) : '');",
@@ -2755,8 +2765,10 @@
       "      if (!Number.isInteger(tour) || tour < 1 || tour > 5) throw new Error('Неверный номер тура');",
       "      withCampaignLock_(() => {",
       "        const previousTour = currentTour_(ss);",
+      "        if (body.expectedTour !== undefined && Number(body.expectedTour) !== previousTour) throw new Error('Текущий тур уже изменился. Обновите страницу.');",
       "        const changingTour = tour !== previousTour;",
       "        const tourCell = dash.getRange('C2');",
+      "        const auction = changingTour ? auctionSheet_(ss) : null;",
       "        if (changingTour) {",
       "          if (tourCell.getFormula()) throw new Error('Номер тура вычисляется формулой');",
       "          archiveCompletedBattles_(ss, previousTour);",
@@ -2768,7 +2780,11 @@
       "          throw new Error('Сохраните новый ивент на стадии аукциона, затем пересчитайте ставки.');",
       "        }",
       "        if (body.eventName) setActiveEvent_(ss, body.eventName, tour);",
-      "        if (changingTour) tourCell.setValue(tour);",
+      "        if (changingTour) {",
+      "          archiveAuctionBalance_(dash, auction.rows, previousTour);",
+      "          resetAuction_(auction, tour);",
+      "          tourCell.setValue(tour);",
+      "        }",
       "        if (changingTour || body.tourStage) setCampaignStage_(ss, tour, changingTour ? 1 : body.tourStage);",
       "      });",
       "      return jsonOut({ ok: true });",
@@ -2822,6 +2838,40 @@
       "",
       "function auctionDraft_(tour) {",
       "  return JSON.parse(campaignProperties_().getProperty('AUCTION_DRAFT_' + tour) || 'null');",
+      "}",
+      "",
+      "function resetAuction_(auction, tour) {",
+      "  const { sheet, lots, resultsHeader, journalHeader, rows } = auction;",
+      "  const sections = [[resultsHeader + 2, 4, 7]];",
+      "  if (journalHeader >= 0) {",
+      "    if (lots.some((row, i) => Number(rows[journalHeader + i + 1]?.[0]) !== Number(row[0]))) {",
+      "      throw new Error('Проверьте пять строк журнала активаций на листе «Аукцион»');",
+      "    }",
+      "    sections.push([journalHeader + 2, 4, 3]);",
+      "  }",
+      "  const cells = sections.flatMap(([start, col, width]) =>",
+      "    sheet.getRange(start, col, lots.length, width).getFormulas().flatMap((row, i) => row.flatMap((formula, j) =>",
+      "      formula ? [] : [String.fromCharCode(64 + col + j) + (start + i)])));",
+      "  if (cells.length) sheet.getRangeList(cells).clearContent();",
+      "  SpreadsheetApp.flush();",
+      "  const props = campaignProperties_();",
+      "  props.setProperty('AUCTION_DRAFT_' + tour, JSON.stringify({",
+      "    revision: Utilities.getUuid(), bids: lots.map(() => ['', '', '', '']), targets: lots.map(() => ''), result: null",
+      "  }));",
+      "  props.deleteProperty('AUCTION_SHEET_TOUR');",
+      "}",
+      "",
+      "function archiveAuctionBalance_(dash, auctionRows, tour) {",
+      "  const props = campaignProperties_();",
+      "  const published = Number(props.getProperty('AUCTION_SHEET_TOUR'));",
+      "  if (published !== tour && (published || Number(props.getProperty('TOUR_STAGE')) < 3)) return;",
+      "  const balances = auctionBalancesFromSheet_(auctionRows);",
+      "  if (balances.length !== REGISTERED_ALLIANCES.length || balances.some(item => !Number.isFinite(item.carry))) return;",
+      "  const row = dash.getDataRange().getDisplayValues().findIndex(values => values[0] === 'Тур ' + tour);",
+      "  if (row < 0) return;",
+      "  const target = dash.getRange(row + 1, 8);",
+      "  if (!target.getFormula() && !['', '—'].includes(target.getDisplayValue())) return;",
+      "  target.setValue(REGISTERED_ALLIANCES.map(name => balances.find(item => item.name === name)?.carry ?? '—').join(' / '));",
       "}",
       "",
       "function auctionEditor_(ss) {",
@@ -3163,6 +3213,7 @@
       matchTerritoryChange.toString(),
       "",
       "function assignMatchInSheet_(ss, m) {",
+      "  if (m.tour && Number(m.tour) !== currentTour_(ss)) return { ok: false, error: 'Паринг относится к другому туру' };",
       "  const sh = ss.getSheetByName('Матчи тура');",
       "  if (!sh) return { ok: false, error: 'Лист Матчи тура не найден' };",
       "  const vals = sh.getDataRange().getDisplayValues();",
@@ -3513,7 +3564,7 @@
           lot: 1,
           name: "Рейд Наёмника",
           phase: "Фаза 4 (после 2-й волны Рейдеров)",
-          bonus: "Победитель указывает любой не-Штаб сектор соперника (не под Варп-штормом) для атаки Наёмника (2000 оч.). Разгром 15–5+: сектор нейтральный. Победа 11–9..14–6: разграблен на тур (0 ПО и 0 ОВ). Победа добровольца 11+: +5 ПО и +20 ОВ.",
+          bonus: "Победитель выбирает сектор соперника без рейда, Оборонительного флота и Варп-шторма. Штаб может быть целью. Разгром 15–5+: обычный сектор нейтрален, Штаб разграблен. Победа 11–9..14–6: разграблен на тур (0 ПО и 0 ОВ). Победа добровольца 11+: +5 ПО и +20 ОВ.",
           winner: "",
           bid: 0,
           target: ""
@@ -4254,6 +4305,7 @@
       renderLeftPanel();
       renderMap();
       renderRightPanel();
+      if (state.adminPin && document.getElementById("modalAdmin").classList.contains("open")) renderAdminPairingOptions();
     }
 
     function renderHUD() {
@@ -5782,14 +5834,20 @@
     let auctionEditor = null;
     let auctionEditorDirty = false;
 
+    function adminAuctionViewKey() {
+      return JSON.stringify([state.config.apiUrl, state.adminPin, state.data.tour, state.data.tourStage >= 3, state.data.activeEventName]);
+    }
+
     async function renderAdminAuctionView() {
       const box = document.getElementById("adminAuctionList");
-      const key = JSON.stringify([state.config.apiUrl, state.adminPin, state.data.tour, state.data.tourStage >= 3, state.data.activeEventName]);
+      const key = adminAuctionViewKey();
       if (key === auctionEditorKey) return;
       auctionEditorKey = key;
       auctionEditor = null;
       auctionEditorDirty = false;
       document.getElementById("adminAuctionActions").hidden = true;
+      document.getElementById("adminAuctionStatus").textContent = "";
+      document.getElementById("adminAuctionBalances").replaceChildren();
       if (!state.config.apiUrl) {
         box.textContent = "Для закрытых ставок подключите Google Apps Script.";
         return;
@@ -5901,6 +5959,48 @@
       }
     }
 
+    function clearAuctionDisplay() {
+      state.data.auctionBalances = [];
+      for (const lot of state.data.auctionLots) Object.assign(lot, { winner: "", bid: 0, target: "" });
+      for (const ally of state.data.alliances) {
+        ally.cashLeft = ally.treasuryStart;
+        ally.forecastOv = "—";
+      }
+    }
+
+    async function handleResetAuction() {
+      const editor = auctionEditor;
+      if (!editor || !state.adminPin) return;
+      if (!window.confirm(`Сбросить аукцион тура ${editor.tour}? Ставки, результаты и назначения лотов будут очищены. Тур вернётся на стадию «Аукцион».`)) return;
+
+      const key = auctionEditorKey;
+      const status = document.getElementById("adminAuctionStatus");
+      const controls = document.querySelectorAll("#adminAuctionList input, #adminAuctionList select, #adminAuctionActions button, #btnAdminSaveTour");
+      controls.forEach(control => { control.disabled = true; });
+      status.textContent = "Сбрасываем аукцион…";
+      try {
+        const { editor: reset } = await campaignRequest("resetAuction", { tour: editor.tour, revision: editor.revision }, true);
+        if (key !== auctionEditorKey) return;
+        if (!reset || reset.closed) throw new Error("Сервер не подтвердил сброс аукциона.");
+        state.data.tourStage = 2;
+        clearAuctionDisplay();
+        auctionEditor = reset;
+        auctionEditorDirty = false;
+        auctionEditorKey = adminAuctionViewKey();
+        try { localStorage.setItem(LS_STAGE_KEY, "2"); } catch {}
+        document.getElementById("adminStageSelect").value = "2";
+        renderAll();
+        drawAdminAuctionEditor();
+        await loadCampaignData(true);
+        if (state.adminPin && document.getElementById("modalAdmin").classList.contains("open")) renderAdminAuctionView();
+        showToast("Аукцион сброшен. Можно вводить новые ставки.");
+      } catch (err) {
+        if (key === auctionEditorKey) status.textContent = err.message;
+      } finally {
+        controls.forEach(control => { control.disabled = false; });
+      }
+    }
+
     async function processSubmission(subId, approve) {
       const sub = state.submissions.find(s => s.id === subId);
       if (!sub) return;
@@ -5991,11 +6091,15 @@
 
     async function adminSaveTourEvent() {
       const tour = Number(document.getElementById("adminTourNum").value) || 1;
-      const changingTour = tour !== Number(state.data.tour);
-      const eventName = document.getElementById("adminEventSelect").value || NO_ACTIVE_EVENT;
+      const expectedTour = Number(state.data.tour);
+      const changingTour = tour !== expectedTour;
+      const selectedEvent = document.getElementById("adminEventSelect").value || NO_ACTIVE_EVENT;
+      const eventName = changingTour && selectedEvent === state.data.activeEventName ? NO_ACTIVE_EVENT : selectedEvent;
       const stageSel = document.getElementById("adminStageSelect");
       const tourStage = changingTour ? 1 : (stageSel ? Number(stageSel.value) || 1 : state.data.tourStage || 1);
-      if (auctionEditorDirty && (changingTour || eventName !== state.data.activeEventName ||
+      if (changingTour && auctionEditorDirty &&
+          !window.confirm("Перейти в другой тур? Несохранённые правки аукциона будут потеряны.")) return;
+      if (auctionEditorDirty && !changingTour && (eventName !== state.data.activeEventName ||
           (state.data.tourStage < 3 && tourStage >= 3))) {
         showToast("Сохраните изменения и пересчитайте аукцион перед завершением.", "warn");
         return;
@@ -6006,7 +6110,7 @@
           const res = await fetch(state.config.apiUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({ action: "updateTourEvent", pin: state.adminPin, tour, eventName, tourStage })
+            body: JSON.stringify({ action: "updateTourEvent", pin: state.adminPin, expectedTour, tour, eventName, tourStage })
           });
           const data = await res.json();
           if (!data.ok) throw new Error(data.error || "Ошибка сервера");
@@ -6018,17 +6122,26 @@
 
       state.data.tour = tour;
       state.data.tourStage = tourStage;
+      if (changingTour) {
+        clearAuctionDisplay();
+        auctionEditorKey = "";
+        auctionEditor = null;
+        auctionEditorDirty = false;
+        document.getElementById("adminAuctionActions").hidden = true;
+      }
       state.data.activeEventName = eventName;
       state.data.baseSalary = eventName === "Сбой на мануфакторумах" ? 30 : (eventName === "Сверхвыработка" ? 70 : 50);
       state.data.carryLimit = eventName === "Сверхвыработка" ? 0 : 80;
       try { localStorage.setItem(LS_STAGE_KEY, String(tourStage)); } catch {}
       if (state.config.apiUrl) {
+        if (changingTour) renderAll();
         await loadCampaignData(true);
       } else {
         renderAll();
       }
       if (document.getElementById("modalAdmin").classList.contains("open")) renderAdminAuctionView();
       const st = TOUR_STAGES.find(s => s.id === tourStage);
+      document.getElementById("adminEventSelect").value = eventName;
       if (stageSel) stageSel.value = String(tourStage);
       if (state.activeTab === "participants") refreshParticipants(true);
       const eventLabel = eventName === NO_ACTIVE_EVENT ? NO_ACTIVE_EVENT : `Ивент «${eventName}»`;
@@ -6130,41 +6243,148 @@
         });
       }
 
-      const secSel = document.getElementById("adminMatchSector");
-      const pASel = document.getElementById("adminMatchPlayerA");
-      const pBSel = document.getElementById("adminMatchPlayerB");
-      if (!secSel || !pASel || !pBSel) return;
+      renderAdminPairingOptions();
+    }
 
-      const prevSec = secSel.value;
+    function getEligiblePairings(kind) {
+      const flank = kind === "Фланговый рейд";
+      const merc = kind === "Рейд Наёмника";
+      const center = kind === "Центральный сектор";
+      const scouts = kind === "Стычка скаутов";
+      const raid = flank || merc;
+      const currentMatches = state.data.matches.filter(match => !match.tour || match.tour === Number(state.data.tour));
+      const assigned = currentMatches.filter(isMatchAssigned);
+      const slots = state.data.matches.filter(match => match.kind === kind);
+      const slot = slots.find(match => !isMatchAssigned(match));
+      const pairs = [];
+      const result = { pairs, slot, usesSector: !scouts, hint: "" };
+      if (!slot) {
+        result.hint = "Свободных столов для этого типа боя нет.";
+        return result;
+      }
+
+      const players = (state.data.players || []).filter(player => ALLIANCES.includes(player.alliance));
+      const occupied = new Set(assigned.filter(match => match.kind !== "Рейд Наёмника")
+        .flatMap(match => [match.attacker, match.defender]));
+      const available = players.filter(player => !occupied.has(player.name));
+      const roleA = flank ? "Рейдер" : center ? "Чемпион" : "Скаут";
+      const roleB = flank ? "Защитник" : roleA;
+      const mercLot = state.data.auctionLots.find(lot => Number(lot.lot) === 1);
+      const wild = state.data.activeEventName === "Дикий Наёмник";
+      const attackers = merc
+        ? [{ name: "Наёмник", alliance: wild ? "" : mercLot?.winner || "", role: "" }]
+        : available.filter(player => player.role === roleA);
+      const defenders = merc ? players : available.filter(player => player.role === roleB);
+
+      if (merc && !wild && !ALLIANCES.includes(attackers[0].alliance)) {
+        result.hint = "Сначала укажите победителя лота «Рейд Наёмника».";
+        return result;
+      }
+
       const guardedId = defensiveFleetSector()?.id;
-      const sectorLabel = s => s.name + " [" + s.owner + "]" + (s.id === guardedId ? " · Оборонительный флот" : "");
-      secSel.innerHTML = state.data.sectors.map(s =>
-        `<option value="${escapeHtml(s.id)}" ${s.id === guardedId ? "disabled" : ""}>${escapeHtml(sectorLabel(s))}</option>`
-      ).join("");
-      if (prevSec && prevSec !== guardedId) secSel.value = prevSec;
+      if (raid && state.data.auctionLots.some(lot => Number(lot.lot) === 5 && lot.winner) && !guardedId) {
+        result.hint = "Сначала выберите защищённую планету Оборонительного флота в итогах аукциона.";
+        return result;
+      }
 
-      const allPlayers = state.data.players || [];
-      const playerOpts = (includeMerc) => {
-        let htmlOpts = `<option value="">— Выберите игрока —</option>`;
-        if (includeMerc) htmlOpts += `<option value="Наёмник|Наёмник">★ Наёмник (2000 оч.)</option>`;
-        ALLIANCES.forEach(al => {
-          const list = allPlayers.filter(p => p.alliance === al);
-          if (list.length) {
-            htmlOpts += `<optgroup label="${al}">` + list.map(p => {
-              const rTag = p.role ? ` [${p.role}]` : "";
-              return `<option value="${escapeHtml(p.name)}|${escapeHtml(al)}">${escapeHtml(p.name)}${escapeHtml(rTag)}</option>`;
-            }).join("") + `</optgroup>`;
-          }
-        });
-        return htmlOpts;
-      };
+      const usedTargets = new Set(assigned.filter(match => ["Фланговый рейд", "Рейд Наёмника"].includes(match.kind))
+        .map(match => match.sectorId));
+      const waveStart = flank ? Math.floor(slots.indexOf(slot) / ALLIANCES.length) * ALLIANCES.length : 0;
+      const waveMatches = flank ? slots.slice(waveStart, waveStart + ALLIANCES.length)
+        .filter(match => currentMatches.includes(match) && isMatchAssigned(match)) : [];
+      const waveAttackers = new Set(waveMatches.map(match => match.allyA));
+      const waveDefenders = new Set(waveMatches.map(match => match.allyB));
+      const leadingPo = merc && wild ? Math.max(...state.data.alliances.map(ally => ally.po)) : null;
+      const leaders = new Set(state.data.alliances.filter(ally => ally.po === leadingPo).map(ally => ally.name));
+      const mercTarget = merc && !wild ? String(mercLot?.target || "").trim().toLowerCase() : "";
+      const mercSector = mercTarget && state.data.sectors.find(sector =>
+        sector.id.toLowerCase() === mercTarget.match(/^s\d{2}\b/)?.[0] || sector.name.toLowerCase() === mercTarget);
 
-      const prevA = pASel.value;
-      const prevB = pBSel.value;
-      pASel.innerHTML = playerOpts(true);
-      pBSel.innerHTML = playerOpts(false);
-      if (prevA) pASel.value = prevA;
-      if (prevB) pBSel.value = prevB;
+      const targets = state.data.sectors.filter(sector =>
+        /^S\d{2}$/.test(sector.id) && ALLIANCES.includes(sector.owner) && sector.status !== "Варп-шторм" &&
+        !usedTargets.has(sector.id) && sector.id !== guardedId &&
+        (!mercSector || sector.id === mercSector.id) &&
+        (!merc || !wild || (sector.type !== "Штаб" && leaders.has(sector.owner))));
+      const centerSector = state.data.sectors.find(sector => sector.id === "CENTER");
+
+      for (const a of attackers) {
+        if (waveAttackers.has(a.alliance)) continue;
+        // При третьем выборе у четвёртого альянса ещё должен быть входящий рейд.
+        const lastAlliance = waveMatches.length === 2
+          ? ALLIANCES.find(alliance => alliance !== a.alliance && !waveAttackers.has(alliance))
+          : "";
+        const forcedAlliance = lastAlliance && !waveDefenders.has(lastAlliance) ? lastAlliance : "";
+        for (const b of defenders) {
+          if (a.name === b.name || a.alliance === b.alliance || waveDefenders.has(b.alliance) ||
+              (forcedAlliance && b.alliance !== forcedAlliance)) continue;
+          const sectors = raid ? targets.filter(sector => sector.owner === b.alliance)
+            : centerSector && center ? [centerSector] : [];
+          if (scouts || sectors.length) pairs.push({ a, b, sectors });
+        }
+      }
+
+      // Последний скаут при нечётном составе играет с организатором или добровольцем.
+      if (scouts && attackers.length === 1 && players.filter(player => player.role === "Скаут").length % 2) {
+        const [a] = attackers;
+        pairs.push({ a, b: { name: "Организатор (спарринг)", alliance: "", role: "" }, sectors: [] });
+        for (const b of players) {
+          if (a.alliance !== b.alliance && occupied.has(b.name)) pairs.push({ a, b, sectors: [] });
+        }
+      }
+
+      result.hint = pairs.length ? (scouts ? "Стычка скаутов проходит вне карты." : "")
+        : "Нет подходящих пар или доступных секторов для этого боя.";
+      return result;
+    }
+
+    function pairingPlayerKey(player) {
+      return JSON.stringify([player.name, player.alliance]);
+    }
+
+    function renderAdminPairingOptions() {
+      const kind = document.getElementById("adminMatchKind").value;
+      const aInput = document.getElementById("adminMatchPlayerA");
+      const bInput = document.getElementById("adminMatchPlayerB");
+      const sectorInput = document.getElementById("adminMatchSector");
+      const { pairs, usesSector, hint } = getEligiblePairings(kind);
+      const hasSector = (pair, id) => pair.sectors.some(sector => sector.id === id);
+      const merc = kind === "Рейд Наёмника";
+
+      const previousA = aInput.value;
+      const a = pairs.some(pair => pairingPlayerKey(pair.a) === previousA) ? previousA
+        : merc && pairs.length ? pairingPlayerKey(pairs[0].a) : "";
+      const afterA = pairs.filter(pair => !a || pairingPlayerKey(pair.a) === a);
+      const previousB = bInput.value;
+      const b = afterA.some(pair => pairingPlayerKey(pair.b) === previousB) ? previousB : "";
+      const afterB = afterA.filter(pair => !b || pairingPlayerKey(pair.b) === b);
+      const sectors = [...new Map(afterB.flatMap(pair => pair.sectors).map(sector => [sector.id, sector])).values()];
+      const sector = sectors.some(item => item.id === sectorInput.value) ? sectorInput.value
+        : sectors.length === 1 ? sectors[0].id : "";
+
+      const aOptions = pairs.filter(pair => (!b || pairingPlayerKey(pair.b) === b) && (!sector || hasSector(pair, sector)));
+      const bOptions = afterA.filter(pair => !sector || hasSector(pair, sector));
+      function fillPlayers(input, players, value) {
+        const options = [...new Map(players.map(player => [pairingPlayerKey(player), player])).entries()];
+        const placeholder = options.length ? "— Выберите игрока —" : "Нет подходящих игроков";
+        input.replaceChildren(new Option(placeholder, ""));
+        for (const [key, player] of options) {
+          const label = player.name === "Наёмник" && merc ? "★ Наёмник (2000 оч.)"
+            : [player.name, player.alliance, player.role].filter(Boolean).join(" · ");
+          input.add(new Option(label, key));
+        }
+        input.value = value;
+        input.disabled = !options.length || (input === aInput && merc);
+      }
+      fillPlayers(aInput, aOptions.map(pair => pair.a), a);
+      fillPlayers(bInput, bOptions.map(pair => pair.b), b);
+
+      const placeholder = usesSector ? (sectors.length ? "— Выберите сектор —" : "Нет доступных секторов") : "Без сектора";
+      sectorInput.replaceChildren(new Option(placeholder, ""), ...sectors.map(item => new Option(
+        item.id === "CENTER" ? "Центральный сектор" : item.name + " · " + item.owner, item.id)));
+      sectorInput.value = sector;
+      sectorInput.disabled = !usesSector || sectors.length <= 1;
+      document.getElementById("btnAdminAssignMatch").disabled = !a || !b || (usesSector && !sector);
+      document.getElementById("adminPairingHint").textContent = hint;
     }
 
     async function handleSaveAllianceRoles(customSuccessMsg = null, newPlayer = null) {
@@ -6214,63 +6434,38 @@
       const token = document.getElementById("adminMatchToken").value;
       const tokenB = document.getElementById("adminMatchTokenB").value;
 
-      if (!rawA || !rawB) {
-        showToast("Выберите обоих участников матча", "warn");
+      const { pairs, slot, usesSector } = getEligiblePairings(kind);
+      const pair = pairs.find(({ a, b, sectors }) => pairingPlayerKey(a) === rawA &&
+        pairingPlayerKey(b) === rawB && (!usesSector || sectors.some(sector => sector.id === sectorId)));
+      if (!pair || !slot) {
+        renderAdminPairingOptions();
+        showToast("Выберите подходящих участников и сектор для этого боя", "warn");
         return;
       }
 
-      const [attacker, selectedAllyA] = rawA.split("|");
-      const [defender, allyB] = rawB.split("|");
-      const sec = state.data.sectors.find(s => s.id === sectorId);
-      const mercRaid = kind === "Рейд Наёмника";
-      const wildMerc = state.data.activeEventName === "Дикий Наёмник";
-      const allyA = mercRaid ? (wildMerc ? "" : state.data.auctionLots.find(l => Number(l.lot) === 1)?.winner) : selectedAllyA;
-      if (mercRaid !== (selectedAllyA === "Наёмник") || (mercRaid && !wildMerc && !allyA)) {
-        showToast("Проверьте сторону А и победителя лота «Рейд Наёмника»", "warn");
-        return;
-      }
       if ((kind === "Центральный сектор" || state.data.activeEventName === "Сбой на мануфакторумах") && (token || tokenB)) {
         showToast("В этом матче полевые жетоны недоступны", "warn");
         return;
       }
-      if (mercRaid && token) {
+      if (kind === "Рейд Наёмника" && token) {
         showToast("В рейде Наёмника жетон доступен только добровольцу", "warn");
         return;
       }
-      const sectorRaid = mercRaid || kind === "Фланговый рейд";
-      if (sectorRaid && (!sec || sec.id === "CENTER" || sec.owner !== allyB || sec.status === "Варп-шторм" || allyA === allyB)) {
-        showToast("Выберите доступный сектор альянса защитника", "warn");
-        return;
-      }
 
-      const guarded = defensiveFleetSector();
-      if (sectorRaid && state.data.auctionLots.find(lot => lot.lot === 5)?.winner && !guarded) {
-        showToast("Перед первым рейдом выберите планету Оборонительного флота в итогах аукциона", "warn");
-        return;
-      }
-      if (sectorRaid && guarded?.id === sectorId) {
-        showToast("Планета защищена Оборонительным флотом в этом туре", "warn");
-        return;
-      }
-
-      const kindKey = kind.toLowerCase().slice(0, 6);
-      const slot = state.data.matches.find(x =>
-        String(x.kind || "").toLowerCase().includes(kindKey) && !isMatchAssigned(x)
-      );
-      if (!slot) {
-        showToast(`Все слоты категории «${kind}» в этом туре уже заполнены`, "warn");
-        return;
-      }
-
+      const { a, b } = pair;
+      const attacker = a.name;
+      const defender = b.name;
+      const sector = pair.sectors.find(item => item.id === sectorId);
       const payloadMatch = {
         id: slot.id,
+        tour: Number(state.data.tour),
         kind,
-        sectorId: kind === "Центральный сектор" ? "CENTER" : sectorRaid ? sectorId : "",
-        sectorName: sectorRaid ? sec.name : "",
+        sectorId: sector?.id || "",
+        sectorName: sector?.name || "",
         attacker,
-        allyA,
+        allyA: a.alliance,
         defender,
-        allyB,
+        allyB: b.alliance,
         token,
         tokenB
       };
@@ -6300,6 +6495,7 @@
 
       Object.assign(slot, payloadMatch);
       renderAll();
+      renderAdminPairingOptions();
       showToast(`Паринг ${attacker} vs ${defender} назначен`);
     }
 
@@ -6506,6 +6702,7 @@
 
             parsed.push({
               id,
+              tour: Number(r[cols.colTour]) || undefined,
               kind: kindStr,
               sectorId,
               attacker: cols.colPA >= 0 ? String(r[cols.colPA] || "").trim() : "",
@@ -6801,6 +6998,7 @@
       const btnSaveAuction = document.getElementById("btnAdminSaveAuction");
       if (btnSaveAuction) btnSaveAuction.addEventListener("click", () => handleSaveAuction(false));
       document.getElementById("btnCalcAuction").addEventListener("click", () => handleSaveAuction(true));
+      document.getElementById("btnResetAuction").addEventListener("click", handleResetAuction);
 
       const roleAllySel = document.getElementById("adminRoleAlliance");
       if (roleAllySel) roleAllySel.addEventListener("change", renderAdminRosterAndMatches);
@@ -6842,16 +7040,15 @@
       const btnSaveRoles = document.getElementById("btnAdminSaveRoles");
       if (btnSaveRoles) btnSaveRoles.addEventListener("click", () => handleSaveAllianceRoles());
 
-      const matchKindSel = document.getElementById("adminMatchKind");
       document.getElementById("adminMatchTokenB").innerHTML = document.getElementById("adminMatchToken").innerHTML;
-      if (matchKindSel) {
-        matchKindSel.addEventListener("change", () => {
-          const k = matchKindSel.value;
-          const secSel = document.getElementById("adminMatchSector");
-          const pASel = document.getElementById("adminMatchPlayerA");
-          if (k === "Центральный сектор" && secSel) secSel.value = "CENTER";
-          if (k === "Рейд Наёмника" && pASel) pASel.value = "Наёмник|Наёмник";
-        });
+      document.getElementById("adminMatchKind").addEventListener("change", () => {
+        for (const id of ["adminMatchPlayerA", "adminMatchPlayerB", "adminMatchSector"]) {
+          document.getElementById(id).value = "";
+        }
+        renderAdminPairingOptions();
+      });
+      for (const id of ["adminMatchPlayerA", "adminMatchPlayerB", "adminMatchSector"]) {
+        document.getElementById(id).addEventListener("change", renderAdminPairingOptions);
       }
 
       const btnAssignMatch = document.getElementById("btnAdminAssignMatch");
